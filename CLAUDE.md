@@ -63,6 +63,7 @@ packages/
   fsm-ctl-ts/             # pgfsmctl ops CLI, an API client only (SPEC-016): fsm load|list|get, instance …, key …, scheduler status|register, config profiles (SPEC-005, SPEC-009), @pgfsm/ctl — see CLAUDE.md
   fsm-async-worker-gateway-ts/ # Activity Gateway: async-op worker-registration/dispatch CLIs (@pgfsm/async-worker-gateway) — see CLAUDE.md
   fsm-async-worker-sdk-ts/ # Async actor worker SDK (TypeScript) — connects to the Activity Gateway, @pgfsm/async-worker-sdk; not the deprecated fsm-async-worker-ts — see CLAUDE.md
+  fsm-sync-worker-sdk-python/ # Sync executor SDK (Python, uv) — PyPI pgfsm-sync-worker-sdk, imports pgfsm.sync_worker_sdk; runs Python sync operations for @pgfsm/sync-worker-gateway (SPEC-018) — see CLAUDE.md
   fsm-async-worker-sdk-python/ # Async actor worker SDK (Python, uv) — PyPI pgfsm-async-worker-sdk, imports pgfsm.async_worker_sdk — see CLAUDE.md
   fsm-async-worker-sdk-rust/ # Async actor worker SDK (Rust) — crates.io pgfsm-async-worker-sdk, `use pgfsm_async_worker_sdk` — see CLAUDE.md
   fsm-async-worker-sdk-go/ # Async actor worker SDK (Go) — module github.com/pgfsm/fsm/packages/fsm-async-worker-sdk-go, package asyncworkersdk — see CLAUDE.md

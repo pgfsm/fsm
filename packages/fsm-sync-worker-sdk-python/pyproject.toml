@@ -1,0 +1,44 @@
+# Python sync-operation executor for @pgfsm/sync-worker-gateway (SPEC-018) —
+# see CLAUDE.md. Managed with uv (`uv sync`, `uv run pytest`, `uv build`).
+# Published to PyPI as pgfsm-sync-worker-sdk by .github/workflows/pypi-publish.yml
+# from a `sync-worker-sdk-py-v<version>` tag.
+[project]
+name = "pgfsm-sync-worker-sdk"
+version = "0.1.0"
+description = "Python executor for pgfsm sync operations: runs a project's actions, guards, delays and input mappers for @pgfsm/sync-worker-gateway over its Unix socket."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Niraj Kashyap", email = "niraj.38.re@gmail.com" }]
+# protobuf>=7.35 (via pgfsm-proto-codegen-sync) needs 3.10+.
+requires-python = ">=3.10"
+dependencies = [
+  # Generated pgfsm.syncexecutor.v1 client stubs; brings grpcio/protobuf.
+  "pgfsm-proto-codegen-sync>=0.1,<0.2",
+]
+
+[project.urls]
+Repository = "https://github.com/pgfsm/fsm"
+Source = "https://github.com/pgfsm/fsm/tree/main/packages/fsm-sync-worker-sdk-python"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv.sources]
+# Until pgfsm-proto-codegen-sync is on PyPI (a `proto-sync-v*` release), build
+# and test against the monorepo's generated stubs. Only for development: the
+# published metadata keeps the requirement above, and the release workflow
+# builds with --no-sources.
+pgfsm-proto-codegen-sync = { path = "../fsm-proto-codegen/gen-sync/python", editable = true }
+
+[tool.uv.build-backend]
+# `pgfsm` is a namespace package shared with pgfsm-proto-codegen-sync
+# (pgfsm.syncexecutor), so there's no src/pgfsm/__init__.py.
+module-name = "pgfsm.sync_worker_sdk"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["uv_build>=0.10.12,<0.11.0"]
+build-backend = "uv_build"

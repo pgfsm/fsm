@@ -1,0 +1,51 @@
+"""Python executor for pgfsm sync operations (SPEC-018). See README.md."""
+
+from .executor import (
+    DEFAULT_HEARTBEAT_MS,
+    DEFAULT_RECONNECT_INITIAL_DELAY_MS,
+    DEFAULT_RECONNECT_MAX_DELAY_MS,
+    DEFAULT_SHUTDOWN_GRACE_MS,
+    SDK_VERSION,
+    STABLE_SESSION_MS,
+    SYNC_EXECUTOR_LANGUAGE,
+    SYNC_EXECUTOR_PROTOCOL_VERSION,
+    ProtocolError,
+    RegisteredFsmVersion,
+    RegisteredOperation,
+    RegistrationProblem,
+    RegistrationRejectedError,
+    SyncExecutor,
+    reconnect_delay_ms,
+    registered_fsm_versions,
+)
+from .types import (
+    FsmDefinitionDigest,
+    SyncOperationHandler,
+    SyncOperationMeta,
+    SyncOperationRegistration,
+    SyncOperationType,
+)
+
+__all__ = [
+    "DEFAULT_HEARTBEAT_MS",
+    "DEFAULT_RECONNECT_INITIAL_DELAY_MS",
+    "DEFAULT_RECONNECT_MAX_DELAY_MS",
+    "DEFAULT_SHUTDOWN_GRACE_MS",
+    "SDK_VERSION",
+    "STABLE_SESSION_MS",
+    "SYNC_EXECUTOR_LANGUAGE",
+    "SYNC_EXECUTOR_PROTOCOL_VERSION",
+    "FsmDefinitionDigest",
+    "ProtocolError",
+    "RegisteredFsmVersion",
+    "RegisteredOperation",
+    "RegistrationProblem",
+    "RegistrationRejectedError",
+    "SyncExecutor",
+    "SyncOperationHandler",
+    "SyncOperationMeta",
+    "SyncOperationRegistration",
+    "SyncOperationType",
+    "reconnect_delay_ms",
+    "registered_fsm_versions",
+]
