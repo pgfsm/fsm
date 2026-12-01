@@ -19,8 +19,8 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 export type StepRetry<T> = {
-  /** Computes and saves the step; throws on any failure. */
-  attemptStep: () => Promise<T>;
+  /** Computes and saves the step; throws on any failure. Given its attempt number. */
+  attemptStep: (attempt: number) => Promise<T>;
   /** Saves status error for a step that ran out of attempts; may throw. */
   saveError: (error: ReturnType<typeof syncOperationErrorRecord>) => Promise<T>;
   /** The number of the first attempt: a pgmq message's read_ct, else 1. */
@@ -73,7 +73,7 @@ export async function runStepWithRetry<T>(
           ),
         };
       }
-      return { outcome: "saved", result: await options.attemptStep() };
+      return { outcome: "saved", result: await options.attemptStep(attempt) };
     } catch (err) {
       if (err instanceof SyncOperationError && !finalError) {
         platformFailures = 0;

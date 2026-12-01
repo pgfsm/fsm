@@ -23,6 +23,13 @@ const loggingDenoJson = JSON.parse(
 );
 const loggingVersionRange = `^${loggingDenoJson.version}`;
 
+// @pgfsm/fsm-engine runs instances for this package and
+// @pgfsm/sync-worker-gateway (#748); published on its own, same treatment.
+const engineDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-engine-ts/deno.json"),
+);
+const engineVersionRange = `^${engineDenoJson.version}`;
+
 await build({
   // Library only: the fsmctl/pgcron/fsmscheduler bins moved to @pgfsm/ctl
   // as `pgfsmctl` subcommands (SPEC-005).
@@ -43,6 +50,10 @@ await build({
       subPath: "database.types",
     },
     "@pgfsm/logging": { name: "@pgfsm/logging", version: loggingVersionRange },
+    "@pgfsm/fsm-engine": {
+      name: "@pgfsm/fsm-engine",
+      version: engineVersionRange,
+    },
   },
   package: {
     name: "@pgfsm/sync-worker",

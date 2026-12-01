@@ -9,7 +9,7 @@ import {
 } from "@pgfsm/db";
 import type { Json } from "@pgfsm/db/database.types";
 import { delayKey } from "./delays.ts";
-import type { SyncOperationRegistration } from "./type.ts";
+import type { SyncOperationIdentity } from "./operations.ts";
 
 /**
  * Why an FSM version this fsmlet serves can't run against the database
@@ -96,7 +96,7 @@ export async function classifyFsmDefinitions(
   modules: FsmModule[],
   rows: FsmJsonRow[],
   digests: FsmDefinitionDigest[],
-  registrations?: SyncOperationRegistration[],
+  registrations?: SyncOperationIdentity[],
 ): Promise<FsmDefinitionProblem[]> {
   const problems: FsmDefinitionProblem[] = [];
   for (const m of modules) {
@@ -174,7 +174,7 @@ export async function checkFsmDefinitions(
   deps: DBDeps,
   modules: FsmModule[],
   digests: FsmDefinitionDigest[],
-  registrations?: SyncOperationRegistration[],
+  registrations?: SyncOperationIdentity[],
 ): Promise<void> {
   const rows = await getFsmJsonForFsmModules(deps, modules);
   const problems = await classifyFsmDefinitions(
