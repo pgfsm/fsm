@@ -13,11 +13,16 @@ import {
 } from "@pgfsm/db";
 import {
   classifyFsmDefinitions,
+  INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S,
   startFSMWorkerWithDBLock,
   type SyncOperationRetryOptions,
+  SyncOperationTransportError,
   validateSyncOperationRetry,
 } from "@pgfsm/fsm-engine";
-import { ExecutorRegistry } from "./executor/registry.ts";
+import {
+  ExecutorRegistry,
+  type RegisteredExecutor,
+} from "./executor/registry.ts";
 import { SyncExecutorServer } from "./executor/server.ts";
 import {
   executorOperations,
@@ -27,10 +32,15 @@ import {
   isSyncExecutorLanguage,
   SYNC_EXECUTOR_LANGUAGES,
 } from "./executor/protocol.ts";
+import { ServedVersions } from "./served-versions.ts";
 
-const logger = getLogger(["@pgfsm/sync-worker-gateway"]);
+const logger = getLogger(["@pgfsm/fsmlet", "gateway"]);
 
 const DEFAULT_MAX_CONCURRENCY = 8;
+/** SPEC-018 section 4's default per-call deadline. */
+export const DEFAULT_SYNC_OPERATION_DEADLINE_MS = 10_000;
+/** How long a disconnected executor's FSM versions stay served. */
+export const DEFAULT_EXECUTOR_GRACE_MS = 5_000;
 const HEARTBEAT_INTERVAL_MS = 5_000;
 const FALLBACK_POLL_INTERVAL_MS = 30_000;
 const DRAIN_POLL_MS = 100;
@@ -55,6 +65,18 @@ export type SyncWorkerGatewayOptions = {
   onWorkerStop?: (instanceId: string) => void;
   /** Retries for a failing sync operation (SPEC-014). */
   syncOperationRetry?: SyncOperationRetryOptions;
+  /**
+   * How long one sync operation call may take before it fails, counted as an
+   * attempt (SPEC-018). Default 10 000; must be below the instance queue's
+   * visibility timeout (30 s).
+   */
+  syncOperationDeadlineMs?: number;
+  /**
+   * How long a disconnected executor has to come back before its FSM versions
+   * are removed and their running instances aborted. Calls and claimed work
+   * for those versions wait this long for it too. Default 5 000.
+   */
+  executorGraceMs?: number;
 };
 
 export type SyncWorkerGatewayHandle = {
@@ -93,13 +115,29 @@ export function validateSyncExecutors(syncExecutors: SyncExecutorsOptions) {
   }
 }
 
-/** Until #743: no executor is called yet, so every forwarded operation fails. */
-const sendCallNotImplemented: SendCall = (executor, call) =>
-  Promise.reject(
-    new Error(
-      `${call.fsmName}/${call.fsmVersion} ${call.type} ${call.name}: calling executor ${executor.executorId} lands in #743`,
-    ),
-  );
+/** Throws a TypeError for an unusable deadline or grace period, before connecting. */
+export function validateGatewayTimings(
+  options: Pick<
+    SyncWorkerGatewayOptions,
+    "syncOperationDeadlineMs" | "executorGraceMs"
+  >,
+) {
+  const { syncOperationDeadlineMs: deadline, executorGraceMs: grace } = options;
+  const visibilityMs = INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S * 1000;
+  if (
+    deadline !== undefined &&
+    (!Number.isInteger(deadline) || deadline <= 0 || deadline >= visibilityMs)
+  ) {
+    throw new TypeError(
+      `syncOperationDeadlineMs must be a whole number of ms above 0 and below the instance queue's visibility timeout (${visibilityMs})`,
+    );
+  }
+  if (grace !== undefined && (!Number.isInteger(grace) || grace < 0)) {
+    throw new TypeError(
+      "executorGraceMs must be a whole number of ms, 0 or more",
+    );
+  }
+}
 
 /**
  * Starts a sync worker gateway (SPEC-018): an fsmlet whose sync operations
@@ -111,11 +149,14 @@ const sendCallNotImplemented: SendCall = (executor, call) =>
  * 3. When an executor's registration is accepted (language, protocol,
  *    no other executor serving the version, SPEC-006), adds its FSM
  *    versions to its `fsm_workerlet` row.
- * 4. When an executor unregisters or its stream ends, removes them.
+ * 4. When an executor unregisters or its stream ends, removes them once
+ *    `executorGraceMs` passes without it coming back, and aborts the
+ *    instances running them (`ServedVersions`).
  * 5. On each work notification, claims one entry and runs that instance
  *    with `@pgfsm/fsm-engine`'s `startFSMWorkerWithDBLock`, the engine
  *    `@pgfsm/sync-worker` uses too; its sync operations go to the executor
- *    (`executorOperations`).
+ *    (`executorOperations`): one `Call` each, answered within
+ *    `syncOperationDeadlineMs`.
  * 6. Heartbeats every 5 s; 7. polls for missed work every 30 s.
  *
  * Resolves once listening; the returned `daemon` resolves after `signal`
@@ -124,10 +165,13 @@ const sendCallNotImplemented: SendCall = (executor, call) =>
 export async function startSyncWorkerGateway(
   dbConfig: DbConfig,
   options: SyncWorkerGatewayOptions,
-  sendCall: SendCall = sendCallNotImplemented,
 ): Promise<SyncWorkerGatewayHandle> {
   validateSyncExecutors(options.syncExecutors);
   validateSyncOperationRetry(options.syncOperationRetry);
+  validateGatewayTimings(options);
+  const deadlineMs = options.syncOperationDeadlineMs ??
+    DEFAULT_SYNC_OPERATION_DEADLINE_MS;
+  const graceMs = options.executorGraceMs ?? DEFAULT_EXECUTOR_GRACE_MS;
   const { languages, socketPath } = options.syncExecutors;
   const { signal } = options;
   const fsmletId = options.fsmletId ?? crypto.randomUUID();
@@ -147,6 +191,25 @@ export async function startSyncWorkerGateway(
       ),
   });
   const server = new SyncExecutorServer({ socketPath, registry });
+
+  // Each sync operation call goes to the executor serving its FSM version,
+  // waiting up to the grace period for one to (re)connect. Not finding one is
+  // a transport error: the engine retries the step without counting it.
+  const sendCall: SendCall = async (_executor, call) => {
+    const executor = await waitForExecutor(
+      registry,
+      call.fsmName,
+      call.fsmVersion,
+      graceMs,
+      signal,
+    );
+    if (!executor) {
+      throw new SyncOperationTransportError(
+        `no executor serves ${call.fsmName}/${call.fsmVersion} (waited ${graceMs} ms)`,
+      );
+    }
+    return await server.call(executor.executorId, call, deadlineMs);
+  };
 
   // Steps 1-2, then the socket: no executor can register before the row exists.
   try {
@@ -168,24 +231,47 @@ export async function startSyncWorkerGateway(
     { fsmletId, socketPath, languages: languages.join(", ") },
   );
 
-  // Steps 3-4: keep fsm_workerlet.fsm_modules equal to the executors' union.
+  // Step 5's running instances, by instance id.
+  const activeWorkers = new Map<
+    string,
+    { controller: AbortController; fsmName: string; fsmVersion: string }
+  >();
+
+  // Steps 3-4: keep fsm_workerlet.fsm_modules equal to the served versions.
   // Updates run one at a time, in order, so a later one always wins.
   let moduleUpdates = Promise.resolve();
-  const updateModules = () => {
-    const modules = registry.servedModules();
-    moduleUpdates = moduleUpdates
-      .then(() => registerFsmlet(deps, fsmletId, modules, maxConcurrency))
-      .catch((error) =>
-        logger.error(
-          "Sync worker gateway {fsmletId}: updating its FSM versions failed: {error}",
-          { fsmletId, error },
-        )
-      );
-  };
-  const stopUpdatingModules = registry.onChange(updateModules);
+  const served = new ServedVersions({
+    registry,
+    graceMs,
+    onModulesChanged: (modules) => {
+      moduleUpdates = moduleUpdates
+        .then(() => registerFsmlet(deps, fsmletId, modules, maxConcurrency))
+        .catch((error) =>
+          logger.error(
+            "Sync worker gateway {fsmletId}: updating its FSM versions failed: {error}",
+            { fsmletId, error },
+          )
+        );
+    },
+    onVersionsLost: (lost) => {
+      // Their executor didn't come back: stop their instances, which releases
+      // their locks; their messages are read again by whoever serves them.
+      const isLost = (fsmName: string, fsmVersion: string) =>
+        lost.some((m) =>
+          m.fsm_name === fsmName && m.fsm_version === fsmVersion
+        );
+      for (const [instanceId, worker] of activeWorkers) {
+        if (!isLost(worker.fsmName, worker.fsmVersion)) continue;
+        logger.warning(
+          "Sync worker gateway {fsmletId}: {fsmName}@{fsmVersion} lost its executor; stopping {instanceId}",
+          { fsmletId, instanceId, ...worker },
+        );
+        worker.controller.abort();
+      }
+    },
+  });
 
   // Step 5: run one claimed instance.
-  const activeWorkers = new Map<string, AbortController>();
   const slots = new Semaphore(maxConcurrency);
   const processNextWork = async () => {
     await slots.acquire();
@@ -200,11 +286,21 @@ export async function startSyncWorkerGateway(
         fsm_version: fsmVersion,
       } = entry;
       if (activeWorkers.has(instanceId)) return; // duplicate dispatch
-      const executor = registry.executorFor(fsmName, fsmVersion);
+      // Routed here while its executor was registered or in its grace period:
+      // give it that long to come back.
+      const executor = await waitForExecutor(
+        registry,
+        fsmName,
+        fsmVersion,
+        graceMs,
+        signal,
+      );
       if (!executor) {
-        // Routed here before its executor left. #743 decides what to do.
-        logger.warning(
-          "Sync worker gateway {fsmletId}: no executor serves {fsmName}@{fsmVersion}; not running {instanceId}",
+        // The claim deleted the routing entry and nothing re-dispatches it:
+        // fsm_worker can't call enqueue_fsm_dispatch_v2 (SPEC-018, Open
+        // questions). Say so loudly.
+        logger.error(
+          "Sync worker gateway {fsmletId}: no executor serves {fsmName}@{fsmVersion}; {instanceId} was claimed but won't run until it's resumed",
           { fsmletId, fsmName, fsmVersion, instanceId },
         );
         return;
@@ -216,7 +312,7 @@ export async function startSyncWorkerGateway(
         sendCall,
       );
       const controller = new AbortController();
-      activeWorkers.set(instanceId, controller);
+      activeWorkers.set(instanceId, { controller, fsmName, fsmVersion });
       started = true;
       logger.info(
         "Sync worker gateway {fsmletId}: running {instanceId} ({fsmName}@{fsmVersion}) with executor {executorId}",
@@ -273,7 +369,7 @@ export async function startSyncWorkerGateway(
   listenClient.on("notification", (msg) => {
     if (msg.channel === workChannel) tryProcessNextWork("claiming work");
     if (msg.channel === "fsm_worker_stop" && msg.payload) {
-      activeWorkers.get(msg.payload)?.abort();
+      activeWorkers.get(msg.payload)?.controller.abort();
       options.onWorkerStop?.(msg.payload);
     }
   });
@@ -308,8 +404,8 @@ export async function startSyncWorkerGateway(
   const daemon = runHeartbeat().then(async () => {
     // Stop tracking executors first, so the socket closing below can't
     // re-create the row after deregistering.
-    stopUpdatingModules();
-    for (const controller of activeWorkers.values()) controller.abort();
+    served.stop();
+    for (const { controller } of activeWorkers.values()) controller.abort();
     while (activeWorkers.size > 0) await sleep(DRAIN_POLL_MS);
     await moduleUpdates;
     listenClient.release();
@@ -325,7 +421,7 @@ export async function startSyncWorkerGateway(
   return {
     fsmletId,
     socketPath,
-    servedModules: () => registry.servedModules(),
+    servedModules: () => served.modules(),
     registeredExecutors: () =>
       registry.list().map(({ executorId, language }) => ({
         executorId,
@@ -340,10 +436,41 @@ export async function startSyncWorkerGateway(
 export async function runSyncWorkerGateway(
   dbConfig: DbConfig,
   options: SyncWorkerGatewayOptions,
-  sendCall?: SendCall,
 ): Promise<void> {
-  const { daemon } = await startSyncWorkerGateway(dbConfig, options, sendCall);
+  const { daemon } = await startSyncWorkerGateway(dbConfig, options);
   await daemon;
+}
+
+/**
+ * The executor serving an FSM version, waiting up to `timeoutMs` for one to
+ * register; undefined if none does, or `signal` aborts first.
+ */
+export function waitForExecutor(
+  registry: ExecutorRegistry,
+  fsmName: string,
+  fsmVersion: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<RegisteredExecutor | undefined> {
+  const found = registry.executorFor(fsmName, fsmVersion);
+  if (found || timeoutMs <= 0 || signal?.aborted) {
+    return Promise.resolve(found);
+  }
+  return new Promise((resolve) => {
+    const finish = (executor: RegisteredExecutor | undefined) => {
+      clearTimeout(timer);
+      unsubscribe();
+      signal?.removeEventListener("abort", onAbort);
+      resolve(executor);
+    };
+    const onAbort = () => finish(undefined);
+    const unsubscribe = registry.onChange(() => {
+      const executor = registry.executorFor(fsmName, fsmVersion);
+      if (executor) finish(executor);
+    });
+    const timer = setTimeout(() => finish(undefined), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

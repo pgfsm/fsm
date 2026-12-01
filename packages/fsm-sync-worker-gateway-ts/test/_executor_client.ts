@@ -11,6 +11,7 @@ import {
 } from "@connectrpc/connect-node";
 import { SyncExecutorService } from "@pgfsm/proto-codegen-sync/syncexecutor/v1/connect";
 import {
+  CallResult,
   FsmVersion,
   Operation,
   OperationType,
@@ -98,4 +99,51 @@ export async function ackOf(session: ReturnType<typeof dial>): Promise<Ack> {
   assert(!first.done, "the stream ended before RegisterAck");
   assertEquals(first.value.payload.case, "registerAck");
   return first.value.payload.value as Ack;
+}
+
+/** What a test executor sees of a `Call` (structural, as above). */
+export type CallFields = {
+  callId: string;
+  fsmName: string;
+  fsmVersion: string;
+  operationType: number;
+  operationName: string;
+  contextJson: string;
+  eventJson: string;
+  paramsJson: string;
+  meta?: { instanceId: string; attempt: number };
+  deadlineMs: number;
+};
+
+/** The next message, which must be a `Call`. */
+export async function nextCall(
+  session: ReturnType<typeof dial>,
+): Promise<CallFields> {
+  const next = await session.next();
+  assert(!next.done, "the stream ended before a Call");
+  assertEquals(next.value.payload.case, "call");
+  return next.value.payload.value as CallFields;
+}
+
+/** Answers a call: a JSON value, no value, or an error. */
+export function answer(
+  session: ReturnType<typeof dial>,
+  callId: string,
+  outcome:
+    | { case: "valueJson"; value: string }
+    | { case: "noValue"; value: Record<string, never> }
+    | {
+      case: "error";
+      value: { errorType: string; message: string; stack: string };
+    },
+) {
+  session.send({
+    case: "callResult",
+    value: new CallResult({
+      callId,
+      // deno-lint-ignore no-explicit-any
+      outcome: outcome as any,
+      durationMs: 1,
+    }),
+  });
 }

@@ -11,6 +11,14 @@
 //
 // This server never opens a database connection; the registry's definition
 // check is the only database read a registration causes.
+//
+// Once registered, an executor answers `Call`s (#743): `call()` sends one on
+// its stream and waits for the `CallResult` with the same call_id, the way
+// the Activity Gateway's invoke() does. A handler's error or a missed
+// deadline fails the call as an operation error, which SPEC-014 counts; an
+// executor that isn't connected, drops its stream or sends a reply that
+// can't be read fails it as a SyncOperationTransportError, which isn't
+// counted (SPEC-018, section 4).
 
 import { getLogger } from "@logtape/logtape";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
@@ -22,7 +30,10 @@ import {
 } from "@connectrpc/connect";
 import * as http2 from "node:http2";
 import { SyncExecutorService } from "@pgfsm/proto-codegen-sync/syncexecutor/v1/connect";
+import { SyncOperationTransportError } from "@pgfsm/fsm-engine";
 import {
+  Call,
+  CallMeta,
   OperationType,
   RegisterAck,
   RegistrationProblem,
@@ -38,6 +49,7 @@ import type {
   RegistrationProblem as Problem,
 } from "./registry.ts";
 import { SYNC_EXECUTOR_PROTOCOL_VERSION } from "./protocol.ts";
+import type { ExecutorCall } from "./executor-operations.ts";
 
 const logger = getLogger(["@pgfsm/fsmlet", "executors"]);
 
@@ -80,6 +92,48 @@ const OPERATION_TYPES = new Map<
   [Number(OperationType.DELAY), "delay"],
   [Number(OperationType.INPUT), "input"],
 ]);
+
+const OPERATION_TYPE_NUMBERS: Record<
+  SyncOperationIdentity["syncOperationType"],
+  number
+> = {
+  action: Number(OperationType.ACTION),
+  guard: Number(OperationType.GUARD),
+  delay: Number(OperationType.DELAY),
+  input: Number(OperationType.INPUT),
+};
+
+/**
+ * An operation that ran in its executor and failed: its handler raised, or
+ * it missed its deadline. An operation error: SPEC-014 counts it.
+ */
+export class ExecutorCallError extends Error {
+  constructor(
+    /** The executor's error type, e.g. "ZeroDivisionError"; "DeadlineExceeded" for a missed deadline. */
+    readonly errorType: string,
+    message: string,
+    /** The executor's stack trace, if it sent one. */
+    readonly executorStack = "",
+  ) {
+    // The handler's own message, so the instance's saved error reads the
+    // same as in-process (SPEC-018, section 4); the type is in errorType.
+    super(message);
+    this.name = "ExecutorCallError";
+  }
+}
+
+/** Structural view of a `CallResult` (see RegisterFields for why). */
+interface CallResultFields {
+  callId: string;
+  outcome:
+    | { case: "valueJson"; value: string }
+    | { case: "noValue"; value: unknown }
+    | {
+      case: "error";
+      value: { errorType: string; message: string; stack: string };
+    }
+    | { case: undefined; value?: undefined };
+}
 
 const PROBLEM_KINDS: Record<Problem["kind"], number> = {
   missing: Number(RegistrationProblemKind.MISSING),
@@ -188,11 +242,32 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   }
 }
 
-/** A registered executor's live session: its outbound stream. */
+type PendingCall = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+/** A registered executor's live session: its outbound stream and calls in flight. */
 export type ExecutorSession = {
   executor: RegisteredExecutor;
   outbox: AsyncQueue<SessionResponseMessage>;
+  pending: Map<string, PendingCall>;
 };
+
+/** Ends a session: closes its stream and fails its calls as transport errors. */
+function endSession(session: ExecutorSession, reason: string): void {
+  session.outbox.close();
+  for (const [callId, call] of session.pending) {
+    clearTimeout(call.timer);
+    call.reject(
+      new SyncOperationTransportError(
+        `executor ${session.executor.executorId} ${reason} before answering call ${callId}`,
+      ),
+    );
+  }
+  session.pending.clear();
+}
 
 export type SyncExecutorServerOptions = {
   socketPath: string;
@@ -219,6 +294,67 @@ export class SyncExecutorServer {
     return this.sessions.get(executorId);
   }
 
+  /**
+   * Sends `call` to the executor registered as `executorId` and resolves with
+   * the operation's result: its parsed JSON value, or undefined for no value.
+   * Rejects with an ExecutorCallError when the handler raised or
+   * `deadlineMs` passed, and with a SyncOperationTransportError when the
+   * executor isn't connected, its stream ends first, or its reply can't be
+   * read. A restarted executor (same id, new session) gets the call.
+   */
+  call(
+    executorId: string,
+    call: ExecutorCall,
+    deadlineMs: number,
+  ): Promise<unknown> {
+    const session = this.sessions.get(executorId);
+    if (
+      !session || session.outbox.isClosed ||
+      !this.options.registry.isCurrent(session.executor)
+    ) {
+      return Promise.reject(
+        new SyncOperationTransportError(
+          `executor ${executorId} isn't connected`,
+        ),
+      );
+    }
+    const callId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        session.pending.delete(callId);
+        reject(
+          new ExecutorCallError(
+            "DeadlineExceeded",
+            `deadline exceeded after ${deadlineMs} ms`,
+          ),
+        );
+      }, deadlineMs);
+      session.pending.set(callId, { resolve, reject, timer });
+      session.outbox.push(
+        new SessionResponse({
+          payload: {
+            case: "call",
+            value: new Call({
+              callId,
+              fsmName: call.fsmName,
+              fsmVersion: call.fsmVersion,
+              operationType: OPERATION_TYPE_NUMBERS[call.type],
+              operationName: call.name,
+              contextJson: JSON.stringify(call.context ?? null),
+              eventJson: JSON.stringify(call.event ?? null),
+              paramsJson: JSON.stringify(call.params ?? {}),
+              meta: new CallMeta({
+                instanceId: call.instanceId,
+                attempt: call.attempt,
+              }),
+              deadlineMs,
+            }),
+          },
+        }),
+      );
+    });
+  }
+
   /** Starts listening; removes a stale socket file first. */
   async listen(): Promise<void> {
     const { socketPath, registry } = this.options;
@@ -237,11 +373,11 @@ export class SyncExecutorServer {
       session.once("close", () => this.http2Sessions.delete(session));
     });
 
-    // A replaced or disconnected registration closes its session's stream.
+    // A replaced or disconnected registration ends its session.
     this.unsubscribe = registry.onChange(() => {
       for (const [id, session] of this.sessions) {
         if (!registry.isCurrent(session.executor)) {
-          session.outbox.close();
+          endSession(session, "was replaced or disconnected");
           this.sessions.delete(id);
         }
       }
@@ -270,7 +406,9 @@ export class SyncExecutorServer {
    */
   async close(): Promise<void> {
     this.unsubscribe?.();
-    for (const session of this.sessions.values()) session.outbox.close();
+    for (const session of this.sessions.values()) {
+      endSession(session, "was shut down");
+    }
     this.sessions.clear();
     const server = this.server;
     this.server = undefined;
@@ -312,19 +450,31 @@ export class SyncExecutorServer {
     }
 
     const { executor } = result;
-    const outbox = new AsyncQueue<SessionResponseMessage>();
-    this.sessions.get(executor.executorId)?.outbox.close();
-    this.sessions.set(executor.executorId, { executor, outbox });
+    const session: ExecutorSession = {
+      executor,
+      outbox: new AsyncQueue<SessionResponseMessage>(),
+      pending: new Map(),
+    };
+    const { outbox } = session;
+    const replaced = this.sessions.get(executor.executorId);
+    if (replaced) endSession(replaced, "was replaced");
+    this.sessions.set(executor.executorId, session);
     yield registerAck(true, []);
 
-    // The executor's messages: heartbeats keep nothing alive on a Unix
-    // socket (a dead peer closes it), and call results are #743's. The
-    // stream ending, or Unregister, ends the registration.
+    // The executor's messages: call results settle their calls; heartbeats
+    // keep nothing alive on a Unix socket (a dead peer closes it). The stream
+    // ending, or Unregister, ends the registration.
     void (async () => {
       try {
         while (true) {
           const { value, done } = await iterator.next();
           if (done || value.payload.case === "unregister") break;
+          if (value.payload.case === "callResult") {
+            settleCall(
+              session,
+              value.payload.value as unknown as CallResultFields,
+            );
+          }
         }
       } catch (error) {
         logger.warning(
@@ -335,8 +485,8 @@ export class SyncExecutorServer {
           },
         );
       } finally {
-        outbox.close();
-        if (this.sessions.get(executor.executorId)?.outbox === outbox) {
+        endSession(session, "disconnected");
+        if (this.sessions.get(executor.executorId) === session) {
           this.sessions.delete(executor.executorId);
         }
         registry.unregister(executor);
@@ -344,6 +494,52 @@ export class SyncExecutorServer {
     })();
 
     for await (const message of outbox) yield message;
+  }
+}
+
+/** Settles the call a `CallResult` answers; one for no pending call is dropped. */
+function settleCall(session: ExecutorSession, result: CallResultFields): void {
+  const call = session.pending.get(result.callId);
+  if (!call) {
+    // Already past its deadline, or never sent: nothing waits for it.
+    logger.debug("Dropped a result for no pending call {callId}", {
+      callId: result.callId,
+    });
+    return;
+  }
+  session.pending.delete(result.callId);
+  clearTimeout(call.timer);
+  const { outcome } = result;
+  switch (outcome.case) {
+    case "valueJson":
+      try {
+        call.resolve(JSON.parse(outcome.value));
+      } catch {
+        call.reject(
+          new SyncOperationTransportError(
+            `executor ${session.executor.executorId} sent a value that isn't JSON for call ${result.callId}`,
+          ),
+        );
+      }
+      return;
+    case "noValue":
+      call.resolve(undefined);
+      return;
+    case "error":
+      call.reject(
+        new ExecutorCallError(
+          outcome.value.errorType,
+          outcome.value.message,
+          outcome.value.stack,
+        ),
+      );
+      return;
+    default:
+      call.reject(
+        new SyncOperationTransportError(
+          `executor ${session.executor.executorId} sent a result with no outcome for call ${result.callId}`,
+        ),
+      );
   }
 }
 
