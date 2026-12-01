@@ -7,6 +7,7 @@
     "packages/fsm-async-worker-sdk-ts",
     "packages/fsm-engine-ts",
     "packages/fsm-sync-worker-ts",
+    "packages/fsm-sync-worker-gateway-ts",
     "packages/fsm-async-worker-ts",
     "packages/fsm-api-ts",
     "packages/fsm-compiler-ts",
