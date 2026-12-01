@@ -1,0 +1,3 @@
+{
+  "WithChild_conformanceChild": "({ context, event })=>({\n            seed: event?.eventPayload?.seed ?? null,\n            n: context.n\n          })"
+}

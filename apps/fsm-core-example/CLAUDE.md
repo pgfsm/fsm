@@ -133,3 +133,36 @@ Projects live under this app's `.test-fixtures/` (gitignored) and run with
 why this app maps `dotenv`, which the generated entry points import. Python runs
 with `pgfsm-sync-worker-sdk`'s uv environment (`uv run --project`); without `uv`
 that step is skipped. CI runs it after SPEC-012's journey test, in the same job.
+
+## SPEC-018 conformance suite (#744)
+
+`conformance/conformance-test.ts` runs the scenarios of `conformanceMain/v01`
+(and its child `conformanceChild/v01`) three ways against `DATABASE_URL`:
+in-process (`@pgfsm/sync-worker`, the baseline), and through
+`@pgfsm/sync-worker-gateway` with the TypeScript executor
+(`conformance/ts-executor.ts`, a process) and the Python executor
+(`test-apps/conformance/python`'s generated `run_sync_executor.py`, via
+`uv run --project packages/fsm-sync-worker-sdk-python`). The sync logic lives in
+`test-apps/conformance/{typescript,python}` (see its README).
+
+Scenarios: exit/transition/entry/initial order and context threading, then
+`done.state` (`ORDER`, `FINISH`); lazy guard selection in parallel regions
+(`PICK`, `GO`); a named `after` delay (`WAIT`); child FSM input (`SPAWN`); a
+throwing guard (`BREAK`); a 600 ms action (`SLOW`). Executor ways only: the
+executor SIGKILLed mid-call and restarted within the grace period must end like
+in-process `SLOW`; a call past the 1.5 s deadline (`TOO_SLOW`) must fail the
+same way in both executors.
+
+After each scenario it reads what the archive wrote: the instance and its
+children (state, status, context, output, error, XState snapshot, invoke and
+delayed-event queue data, internal events) and the instance's event log,
+normalized (ids in order of appearance, timestamps, pgmq message ids and read
+counts dropped). Every way must match. `CONFORMANCE_DUMP=<file>` writes them
+out.
+
+Known: in `Regions`, only R1 takes `GO`; R2 (an unguarded fallback after a false
+guard) stays in `Start` in every way, where XState would take both regions'
+transitions. The suite compares the current behaviour; it isn't a sync-operation
+difference.
+
+CI runs it after the SPEC-018 CLI project test, in the same job.

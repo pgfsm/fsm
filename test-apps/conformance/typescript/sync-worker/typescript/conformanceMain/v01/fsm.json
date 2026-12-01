@@ -1,0 +1,968 @@
+{
+  "id": "conformanceMain",
+  "key": "conformanceMain",
+  "type": "compound",
+  "initial": {
+    "target": [
+      "#conformanceMain.Idle"
+    ],
+    "source": "#conformanceMain",
+    "actions": [],
+    "eventType": null
+  },
+  "history": false,
+  "states": {
+    "Idle": {
+      "id": "conformanceMain.Idle",
+      "key": "Idle",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Idle",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {
+        "ORDER": [
+          {
+            "target": [
+              "#conformanceMain.Ordered"
+            ],
+            "actions": [
+              {
+                "type": "logStep",
+                "params": {
+                  "tag": "t:ORDER"
+                }
+              },
+              {
+                "type": "addFromEvent"
+              },
+              {
+                "type": "double"
+              }
+            ],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "ORDER"
+          }
+        ],
+        "PICK": [
+          {
+            "target": [
+              "#conformanceMain.Regions"
+            ],
+            "actions": [],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "PICK"
+          }
+        ],
+        "WAIT": [
+          {
+            "target": [
+              "#conformanceMain.Waiting"
+            ],
+            "actions": [],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "WAIT"
+          }
+        ],
+        "SPAWN": [
+          {
+            "target": [
+              "#conformanceMain.WithChild"
+            ],
+            "actions": [],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "SPAWN"
+          }
+        ],
+        "BREAK": [
+          {
+            "target": [
+              "#conformanceMain.Broken"
+            ],
+            "guard": "alwaysThrows",
+            "actions": [],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "BREAK"
+          }
+        ],
+        "SLOW": [
+          {
+            "target": [
+              "#conformanceMain.AfterSlow"
+            ],
+            "actions": [
+              {
+                "type": "slowAction"
+              }
+            ],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "SLOW"
+          }
+        ],
+        "TOO_SLOW": [
+          {
+            "target": [
+              "#conformanceMain.AfterSlow"
+            ],
+            "actions": [
+              {
+                "type": "tooSlowAction"
+              }
+            ],
+            "source": "#conformanceMain.Idle",
+            "reenter": false,
+            "eventType": "TOO_SLOW"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#conformanceMain.Ordered"
+          ],
+          "actions": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "t:ORDER"
+              }
+            },
+            {
+              "type": "addFromEvent"
+            },
+            {
+              "type": "double"
+            }
+          ],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "ORDER"
+        },
+        {
+          "target": [
+            "#conformanceMain.Regions"
+          ],
+          "actions": [],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "PICK"
+        },
+        {
+          "target": [
+            "#conformanceMain.Waiting"
+          ],
+          "actions": [],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "WAIT"
+        },
+        {
+          "target": [
+            "#conformanceMain.WithChild"
+          ],
+          "actions": [],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "SPAWN"
+        },
+        {
+          "target": [
+            "#conformanceMain.Broken"
+          ],
+          "guard": "alwaysThrows",
+          "actions": [],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "BREAK"
+        },
+        {
+          "target": [
+            "#conformanceMain.AfterSlow"
+          ],
+          "actions": [
+            {
+              "type": "slowAction"
+            }
+          ],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "SLOW"
+        },
+        {
+          "target": [
+            "#conformanceMain.AfterSlow"
+          ],
+          "actions": [
+            {
+              "type": "tooSlowAction"
+            }
+          ],
+          "source": "#conformanceMain.Idle",
+          "reenter": false,
+          "eventType": "TOO_SLOW"
+        }
+      ],
+      "entry": [],
+      "exit": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "exit:Idle"
+          }
+        }
+      ],
+      "order": 1,
+      "invoke": [],
+      "tags": []
+    },
+    "Ordered": {
+      "id": "conformanceMain.Ordered",
+      "key": "Ordered",
+      "type": "compound",
+      "initial": {
+        "target": [
+          "#conformanceMain.Ordered.Inner"
+        ],
+        "source": "#conformanceMain.Ordered",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {
+        "Inner": {
+          "id": "conformanceMain.Ordered.Inner",
+          "key": "Inner",
+          "type": "atomic",
+          "initial": {
+            "target": [],
+            "source": "#conformanceMain.Ordered.Inner",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {},
+          "on": {
+            "FINISH": [
+              {
+                "target": [
+                  "#conformanceMain.Ordered.InnerDone"
+                ],
+                "actions": [],
+                "source": "#conformanceMain.Ordered.Inner",
+                "reenter": false,
+                "eventType": "FINISH"
+              }
+            ]
+          },
+          "transitions": [
+            {
+              "target": [
+                "#conformanceMain.Ordered.InnerDone"
+              ],
+              "actions": [],
+              "source": "#conformanceMain.Ordered.Inner",
+              "reenter": false,
+              "eventType": "FINISH"
+            }
+          ],
+          "entry": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "entry:Inner"
+              }
+            }
+          ],
+          "exit": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "exit:Inner"
+              }
+            }
+          ],
+          "order": 3,
+          "invoke": [],
+          "tags": []
+        },
+        "InnerDone": {
+          "id": "conformanceMain.Ordered.InnerDone",
+          "key": "InnerDone",
+          "type": "final",
+          "initial": {
+            "target": [],
+            "source": "#conformanceMain.Ordered.InnerDone",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {},
+          "on": {},
+          "transitions": [],
+          "entry": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "entry:InnerDone"
+              }
+            }
+          ],
+          "exit": [],
+          "order": 4,
+          "invoke": [],
+          "tags": []
+        }
+      },
+      "on": {
+        "xstate.done.state.conformanceMain.Ordered": [
+          {
+            "target": [
+              "#conformanceMain.Completed"
+            ],
+            "actions": [
+              {
+                "type": "logStep",
+                "params": {
+                  "tag": "done:Ordered"
+                }
+              }
+            ],
+            "source": "#conformanceMain.Ordered",
+            "reenter": false,
+            "eventType": "xstate.done.state.conformanceMain.Ordered"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#conformanceMain.Completed"
+          ],
+          "actions": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "done:Ordered"
+              }
+            }
+          ],
+          "source": "#conformanceMain.Ordered",
+          "reenter": false,
+          "eventType": "xstate.done.state.conformanceMain.Ordered"
+        }
+      ],
+      "entry": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "entry:Ordered"
+          }
+        }
+      ],
+      "exit": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "exit:Ordered"
+          }
+        }
+      ],
+      "order": 2,
+      "invoke": [],
+      "tags": []
+    },
+    "Completed": {
+      "id": "conformanceMain.Completed",
+      "key": "Completed",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Completed",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "entry:Completed"
+          }
+        }
+      ],
+      "exit": [],
+      "order": 5,
+      "invoke": [],
+      "tags": []
+    },
+    "Regions": {
+      "id": "conformanceMain.Regions",
+      "key": "Regions",
+      "type": "parallel",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Regions",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {
+        "R1": {
+          "id": "conformanceMain.Regions.R1",
+          "key": "R1",
+          "type": "compound",
+          "initial": {
+            "target": [
+              "#conformanceMain.Regions.R1.Start"
+            ],
+            "source": "#conformanceMain.Regions.R1",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {
+            "Start": {
+              "id": "conformanceMain.Regions.R1.Start",
+              "key": "Start",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R1.Start",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {
+                "GO": [
+                  {
+                    "target": [
+                      "#conformanceMain.Regions.R1.A"
+                    ],
+                    "guard": "isFalse",
+                    "actions": [],
+                    "source": "#conformanceMain.Regions.R1.Start",
+                    "reenter": false,
+                    "eventType": "GO"
+                  },
+                  {
+                    "target": [
+                      "#conformanceMain.Regions.R1.B"
+                    ],
+                    "guard": "isTrue",
+                    "actions": [],
+                    "source": "#conformanceMain.Regions.R1.Start",
+                    "reenter": false,
+                    "eventType": "GO"
+                  },
+                  {
+                    "target": [
+                      "#conformanceMain.Regions.R1.C"
+                    ],
+                    "guard": "throwsIfCalled",
+                    "actions": [],
+                    "source": "#conformanceMain.Regions.R1.Start",
+                    "reenter": false,
+                    "eventType": "GO"
+                  }
+                ]
+              },
+              "transitions": [
+                {
+                  "target": [
+                    "#conformanceMain.Regions.R1.A"
+                  ],
+                  "guard": "isFalse",
+                  "actions": [],
+                  "source": "#conformanceMain.Regions.R1.Start",
+                  "reenter": false,
+                  "eventType": "GO"
+                },
+                {
+                  "target": [
+                    "#conformanceMain.Regions.R1.B"
+                  ],
+                  "guard": "isTrue",
+                  "actions": [],
+                  "source": "#conformanceMain.Regions.R1.Start",
+                  "reenter": false,
+                  "eventType": "GO"
+                },
+                {
+                  "target": [
+                    "#conformanceMain.Regions.R1.C"
+                  ],
+                  "guard": "throwsIfCalled",
+                  "actions": [],
+                  "source": "#conformanceMain.Regions.R1.Start",
+                  "reenter": false,
+                  "eventType": "GO"
+                }
+              ],
+              "entry": [],
+              "exit": [],
+              "order": 8,
+              "invoke": [],
+              "tags": []
+            },
+            "A": {
+              "id": "conformanceMain.Regions.R1.A",
+              "key": "A",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R1.A",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {},
+              "transitions": [],
+              "entry": [],
+              "exit": [],
+              "order": 9,
+              "invoke": [],
+              "tags": []
+            },
+            "B": {
+              "id": "conformanceMain.Regions.R1.B",
+              "key": "B",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R1.B",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {},
+              "transitions": [],
+              "entry": [
+                {
+                  "type": "logStep",
+                  "params": {
+                    "tag": "entry:R1.B"
+                  }
+                }
+              ],
+              "exit": [],
+              "order": 10,
+              "invoke": [],
+              "tags": []
+            },
+            "C": {
+              "id": "conformanceMain.Regions.R1.C",
+              "key": "C",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R1.C",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {},
+              "transitions": [],
+              "entry": [],
+              "exit": [],
+              "order": 11,
+              "invoke": [],
+              "tags": []
+            }
+          },
+          "on": {},
+          "transitions": [],
+          "entry": [],
+          "exit": [],
+          "order": 7,
+          "invoke": [],
+          "tags": []
+        },
+        "R2": {
+          "id": "conformanceMain.Regions.R2",
+          "key": "R2",
+          "type": "compound",
+          "initial": {
+            "target": [
+              "#conformanceMain.Regions.R2.Start"
+            ],
+            "source": "#conformanceMain.Regions.R2",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {
+            "Start": {
+              "id": "conformanceMain.Regions.R2.Start",
+              "key": "Start",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R2.Start",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {
+                "GO": [
+                  {
+                    "target": [
+                      "#conformanceMain.Regions.R2.X"
+                    ],
+                    "guard": "isFalse",
+                    "actions": [],
+                    "source": "#conformanceMain.Regions.R2.Start",
+                    "reenter": false,
+                    "eventType": "GO"
+                  },
+                  {
+                    "target": [
+                      "#conformanceMain.Regions.R2.Y"
+                    ],
+                    "actions": [],
+                    "source": "#conformanceMain.Regions.R2.Start",
+                    "reenter": false,
+                    "eventType": "GO"
+                  }
+                ]
+              },
+              "transitions": [
+                {
+                  "target": [
+                    "#conformanceMain.Regions.R2.X"
+                  ],
+                  "guard": "isFalse",
+                  "actions": [],
+                  "source": "#conformanceMain.Regions.R2.Start",
+                  "reenter": false,
+                  "eventType": "GO"
+                },
+                {
+                  "target": [
+                    "#conformanceMain.Regions.R2.Y"
+                  ],
+                  "actions": [],
+                  "source": "#conformanceMain.Regions.R2.Start",
+                  "reenter": false,
+                  "eventType": "GO"
+                }
+              ],
+              "entry": [],
+              "exit": [],
+              "order": 13,
+              "invoke": [],
+              "tags": []
+            },
+            "X": {
+              "id": "conformanceMain.Regions.R2.X",
+              "key": "X",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R2.X",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {},
+              "transitions": [],
+              "entry": [],
+              "exit": [],
+              "order": 14,
+              "invoke": [],
+              "tags": []
+            },
+            "Y": {
+              "id": "conformanceMain.Regions.R2.Y",
+              "key": "Y",
+              "type": "atomic",
+              "initial": {
+                "target": [],
+                "source": "#conformanceMain.Regions.R2.Y",
+                "actions": [],
+                "eventType": null
+              },
+              "history": false,
+              "states": {},
+              "on": {},
+              "transitions": [],
+              "entry": [
+                {
+                  "type": "logStep",
+                  "params": {
+                    "tag": "entry:R2.Y"
+                  }
+                }
+              ],
+              "exit": [],
+              "order": 15,
+              "invoke": [],
+              "tags": []
+            }
+          },
+          "on": {},
+          "transitions": [],
+          "entry": [],
+          "exit": [],
+          "order": 12,
+          "invoke": [],
+          "tags": []
+        }
+      },
+      "on": {},
+      "transitions": [],
+      "entry": [],
+      "exit": [],
+      "order": 6,
+      "invoke": [],
+      "tags": []
+    },
+    "Waiting": {
+      "id": "conformanceMain.Waiting",
+      "key": "Waiting",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Waiting",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {
+        "xstate.after.pause.conformanceMain.Waiting": [
+          {
+            "target": [
+              "#conformanceMain.Waited"
+            ],
+            "event": "xstate.after.pause.conformanceMain.Waiting",
+            "delay": "pause",
+            "actions": [],
+            "source": "#conformanceMain.Waiting",
+            "reenter": false,
+            "eventType": "xstate.after.pause.conformanceMain.Waiting"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#conformanceMain.Waited"
+          ],
+          "event": "xstate.after.pause.conformanceMain.Waiting",
+          "delay": "pause",
+          "actions": [],
+          "source": "#conformanceMain.Waiting",
+          "reenter": false,
+          "eventType": "xstate.after.pause.conformanceMain.Waiting"
+        }
+      ],
+      "entry": [
+        {
+          "type": "xstate.raise",
+          "delayActionName": "delaypause",
+          "delayActionEventType": "xstate.after.pause.conformanceMain.Waiting"
+        }
+      ],
+      "exit": [
+        {
+          "type": "xstate.cancel",
+          "delayActionName": "delaypause",
+          "delayActionEventType": "xstate.after.pause.conformanceMain.Waiting"
+        }
+      ],
+      "order": 16,
+      "invoke": [],
+      "tags": []
+    },
+    "Waited": {
+      "id": "conformanceMain.Waited",
+      "key": "Waited",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Waited",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "entry:Waited"
+          }
+        }
+      ],
+      "exit": [],
+      "order": 17,
+      "invoke": [],
+      "tags": []
+    },
+    "WithChild": {
+      "id": "conformanceMain.WithChild",
+      "key": "WithChild",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.WithChild",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {
+        "xstate.done.actor.0.conformanceMain.WithChild": [
+          {
+            "target": [
+              "#conformanceMain.ChildDone"
+            ],
+            "actions": [
+              {
+                "type": "logStep",
+                "params": {
+                  "tag": "done:child"
+                }
+              }
+            ],
+            "source": "#conformanceMain.WithChild",
+            "reenter": false,
+            "eventType": "xstate.done.actor.0.conformanceMain.WithChild"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#conformanceMain.ChildDone"
+          ],
+          "actions": [
+            {
+              "type": "logStep",
+              "params": {
+                "tag": "done:child"
+              }
+            }
+          ],
+          "source": "#conformanceMain.WithChild",
+          "reenter": false,
+          "eventType": "xstate.done.actor.0.conformanceMain.WithChild"
+        }
+      ],
+      "entry": [],
+      "exit": [],
+      "order": 18,
+      "invoke": [
+        {
+          "asyncOperationType": "fsm",
+          "asyncOperationVersion": "v01",
+          "src": "conformanceChild",
+          "type": "xstate.invoke",
+          "id": "0.conformanceMain.WithChild",
+          "asyncOperationLanguage": "typescript",
+          "inputName": "WithChild_conformanceChild"
+        }
+      ],
+      "tags": []
+    },
+    "ChildDone": {
+      "id": "conformanceMain.ChildDone",
+      "key": "ChildDone",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.ChildDone",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [],
+      "exit": [],
+      "order": 19,
+      "invoke": [],
+      "tags": []
+    },
+    "Broken": {
+      "id": "conformanceMain.Broken",
+      "key": "Broken",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.Broken",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [],
+      "exit": [],
+      "order": 20,
+      "invoke": [],
+      "tags": []
+    },
+    "AfterSlow": {
+      "id": "conformanceMain.AfterSlow",
+      "key": "AfterSlow",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#conformanceMain.AfterSlow",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [
+        {
+          "type": "logStep",
+          "params": {
+            "tag": "entry:AfterSlow"
+          }
+        }
+      ],
+      "exit": [],
+      "order": 21,
+      "invoke": [],
+      "tags": []
+    }
+  },
+  "on": {},
+  "transitions": [],
+  "entry": [],
+  "exit": [],
+  "order": -1,
+  "invoke": [],
+  "tags": [],
+  "context": {
+    "log": [],
+    "n": 1
+  }
+}
