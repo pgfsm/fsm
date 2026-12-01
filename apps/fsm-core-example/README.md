@@ -72,7 +72,7 @@ from DB calls and fail on unrelated-looking assertions.
 ## Adding a new FSM
 
 1. Create `fsm/<yourAsyncOperationName>/v01/fsm.json` (see
-   [FSM definition format](../../packages/fsm-compiler-ts/docs/fsm-definition-format.md))
+   [FSM definition format](../../packages/fsm-compiler-ts/docs/reference/fsm-definition-format.md))
 2. Generate its stubs into `test-apps/debug-only/` (from that directory):
    ```bash
    npm run fsm:add -- ../../apps/fsm-core-example/fsm/<yourAsyncOperationName>/v01/fsm.json -N <yourAsyncOperationName> -V v01

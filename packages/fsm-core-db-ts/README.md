@@ -43,7 +43,7 @@ PostgreSQL.
   TypeScript parameters drop it
 
 See
-[`pg-ts-function-mapping.md`](../database-src/docs/pg-ts-function-mapping.md)
+[`pg-ts-function-mapping.md`](../database-src/docs/reference/pg-ts-function-mapping.md)
 for the full mapping table.
 
 ## Key files

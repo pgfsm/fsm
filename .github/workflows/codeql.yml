@@ -4,6 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Docs-only PRs can't change what this scans (#767). Not required by
+    # the main ruleset, so a run that doesn't happen blocks nothing.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSES/**"
+      - "LICENSE"
+      - "NOTICE"
+      - "REUSE.toml"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".vscode/**"
+      - ".claude/**"
+      - ".agents/**"
   schedule:
     - cron: "30 4 * * 1" # weekly, Monday 04:30 UTC
 

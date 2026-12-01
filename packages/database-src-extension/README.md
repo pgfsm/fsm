@@ -3,7 +3,7 @@
 > **Not currently used.** The project uses SQL/PL/pgSQL migrations in
 > `packages/database-src/` instead. This Rust/pgrx extension was explored but
 > not adopted — see the
-> [Extension Language ADR](../database-src/docs/extension-creation-approach-adr.md)
+> [Extension Language ADR](docs/adr/adr-001-language-to-use-for-pg-extension.md)
 > for the decision rationale.
 
 This project is a PostgreSQL extension for FSM (Finite State Machine) built with

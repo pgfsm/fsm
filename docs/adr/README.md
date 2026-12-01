@@ -20,6 +20,6 @@ the monorepo.
 
 ## packages/database-src-extension
 
-| ADR                                                                                         | Title                                                 | Status   |
-| ------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------- |
-| [ADR-001](../../packages/database-src-extension/docs/adr/adr-001-extension-language-sql.md) | Use SQL/PL/pgSQL for PostgreSQL Extension Development | Accepted |
+| ADR                                                                                                   | Title                                                 | Status   |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------- |
+| [ADR-001](../../packages/database-src-extension/docs/adr/adr-001-language-to-use-for-pg-extension.md) | Use SQL/PL/pgSQL for PostgreSQL Extension Development | Accepted |
