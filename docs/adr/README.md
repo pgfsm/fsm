@@ -8,7 +8,7 @@ the monorepo.
 | ADR                                                                      | Title                                                                                                             | Status                                                                                |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [ADR-001](adr-001-logging-library.md)                                    | Logging Library — LogTape for @pgfsm/worker, @pgfsm/db, @pgfsm/compiler                                           | Accepted                                                                              |
-| [ADR-002](adr-002-fsm-sync-operation-worker-execution-model.md)          | FSM Worker Execution Model Evolution (Stages 1–3) — covers process model and dispatch strategy                    | Current (Stage 3 active)                                                              |
+| [ADR-002](adr-002-fsm-sync-operation-worker-execution-model.md)          | FSM Worker Execution Model Evolution (Stages 1–4) — process model, dispatch, user code out of process (SPEC-018)  | Current (Stage 3 dispatch; Stage 4 executors available)                               |
 | [ADR-003](adr-003-fsm-async-operation-polyglot-actor-execution-model.md) | Polyglot Actor Execution Model — activity-tier architecture & compiled-language IPC (supersedes KB-001, SPEC-001) | Architecture: Current. IPC decision: Option B, implemented. Amended by SPEC-007 (K8s) |
 
 ## packages/database-src

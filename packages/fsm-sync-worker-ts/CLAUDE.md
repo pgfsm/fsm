@@ -21,6 +21,14 @@ belong in `@pgfsm/ctl`, and project scaffolding in `@pgfsm/cli`. A pgfsm project
 runs this library through its generated
 `sync-worker/typescript/run-sync-worker.ts`.
 
+Since SPEC-018 there's a second fsmlet, `@pgfsm/sync-worker-gateway`
+(`packages/fsm-sync-worker-gateway-ts/`, AGPL-3.0-only), which runs sync
+operations in per-language executors instead of in-process; both share
+`@pgfsm/fsm-engine`. This package's API and default handler arguments are
+unchanged; README.md's "In-process or executor mode" compares the two and has
+the migration steps (moving off `meta.deps`), and ADR-002's Stage 4 records the
+model.
+
 The equivalent for promise/callback-based async operations is the Activity
 Gateway (`packages/fsm-async-worker-gateway-ts/`); the deprecated v1 trio lives
 in `packages/fsm-async-worker-ts/` — see their `CLAUDE.md` files.
