@@ -163,6 +163,6 @@ out.
 Known: in `Regions`, only R1 takes `GO`; R2 (an unguarded fallback after a false
 guard) stays in `Start` in every way, where XState would take both regions'
 transitions. The suite compares the current behaviour; it isn't a sync-operation
-difference.
+difference (#759).
 
 CI runs it after the SPEC-018 CLI project test, in the same job.
