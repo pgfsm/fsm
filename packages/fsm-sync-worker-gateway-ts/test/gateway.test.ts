@@ -46,6 +46,34 @@ for (
   });
 }
 
+for (
+  const [name, timings, message] of [
+    [
+      "a deadline of 0",
+      { syncOperationDeadlineMs: 0 },
+      "syncOperationDeadlineMs",
+    ],
+    [
+      "a deadline at the visibility timeout",
+      { syncOperationDeadlineMs: 30_000 },
+      "syncOperationDeadlineMs",
+    ],
+    ["a negative grace period", { executorGraceMs: -1 }, "executorGraceMs"],
+  ] as const
+) {
+  Deno.test(`sync worker gateway rejects ${name} before connecting`, async () => {
+    await assertRejects(
+      () =>
+        startSyncWorkerGateway(NO_DB, {
+          syncExecutors: { languages: ["python"], socketPath: "/tmp/x" },
+          ...timings,
+        }),
+      TypeError,
+      message,
+    );
+  });
+}
+
 // --- Integration: needs a pgfsm database (DATABASE_URL), e.g. local Supabase.
 
 const DATABASE_URL = Deno.env.get("DATABASE_URL");
@@ -152,6 +180,7 @@ Deno.test(
         fsmletId,
         signal: controller.signal,
         syncExecutors: { languages: ["typescript", "python"], socketPath },
+        executorGraceMs: 100,
       });
       const ts = dial(socketPath);
       const py = dial(socketPath);
@@ -173,7 +202,8 @@ Deno.test(
           ["typescript", "python"],
         );
 
-        // An executor that goes away takes its FSM versions with it.
+        // An executor that goes away takes its FSM versions with it, once its
+        // grace period (100 ms here) passes.
         ts.close();
         await waitForModules(pool, fsmletId, [[pyModule]]);
 

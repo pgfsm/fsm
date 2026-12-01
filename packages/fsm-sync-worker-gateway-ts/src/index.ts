@@ -1,12 +1,17 @@
 export {
   type DbConfig,
+  DEFAULT_EXECUTOR_GRACE_MS,
+  DEFAULT_SYNC_OPERATION_DEADLINE_MS,
   runSyncWorkerGateway,
   startSyncWorkerGateway,
   type SyncExecutorsOptions,
   type SyncWorkerGatewayHandle,
   type SyncWorkerGatewayOptions,
+  validateGatewayTimings,
   validateSyncExecutors,
+  waitForExecutor,
 } from "./gateway.ts";
+export { ServedVersions } from "./served-versions.ts";
 export {
   isSupportedProtocolVersion,
   isSyncExecutorLanguage,
@@ -24,7 +29,7 @@ export {
   type RegistrationProblem,
   type RegistrationResult,
 } from "./executor/registry.ts";
-export { SyncExecutorServer } from "./executor/server.ts";
+export { ExecutorCallError, SyncExecutorServer } from "./executor/server.ts";
 export {
   type ExecutorCall,
   executorOperations,

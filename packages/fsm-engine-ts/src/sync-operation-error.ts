@@ -24,7 +24,25 @@ export class SyncOperationError extends Error {
   }
 }
 
-/** Calls a sync operation, turning anything it throws into a SyncOperationError. */
+/**
+ * A sync operation that couldn't be run at all, because whatever runs it
+ * wasn't reachable: an executor not connected, its stream dropped, or a reply
+ * it couldn't read (SPEC-018). It says nothing about the operation, so it's a
+ * platform error: retried with backoff and never counted toward
+ * `maxAttempts`. Only `@pgfsm/sync-worker-gateway` throws it.
+ */
+export class SyncOperationTransportError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "SyncOperationTransportError";
+  }
+}
+
+/**
+ * Calls a sync operation, turning anything it throws into a
+ * SyncOperationError, except a SyncOperationTransportError, which passes
+ * through so the step is retried without counting it.
+ */
 export async function callSyncOperation<T>(
   kind: SyncOperationKind,
   operation: string,
@@ -33,6 +51,7 @@ export async function callSyncOperation<T>(
   try {
     return await call();
   } catch (cause) {
+    if (cause instanceof SyncOperationTransportError) throw cause;
     throw new SyncOperationError(kind, operation, cause);
   }
 }
