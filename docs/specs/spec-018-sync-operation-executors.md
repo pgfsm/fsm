@@ -458,21 +458,21 @@ connections).
 
 ## Acceptance criteria
 
-- [ ] `@pgfsm/fsm-engine` runs instances for both fsmlets, depends only on
+- [x] `@pgfsm/fsm-engine` runs instances for both fsmlets, depends only on
       `@pgfsm/db`, and calls sync operations only through `SyncOperations`.
-- [ ] `@pgfsm/sync-worker`'s public API and handler signatures are unchanged,
+- [x] `@pgfsm/sync-worker`'s public API and handler signatures are unchanged,
       and its tests and the `apps/fsm-core-example` journey tests pass
       unchanged.
-- [ ] `@pgfsm/sync-worker-gateway` imports no generated project file, never
+- [x] `@pgfsm/sync-worker-gateway` imports no generated project file, never
       calls a sync handler in-process, and doesn't depend on
       `@pgfsm/sync-worker`.
-- [ ] `sync_executor.proto` is in `fsm-proto-codegen`, and stubs are generated
+- [x] `sync_executor.proto` is in `fsm-proto-codegen`, and stubs are generated
       for TS, Python, Rust and Go by the existing Buf pipeline.
-- [ ] The gateway registers in `fsm_workerlet` with no FSM versions, adds an
+- [x] The gateway registers in `fsm_workerlet` with no FSM versions, adds an
       executor's versions only once its registration passes the SPEC-006 check,
       and removes them when the executor leaves and its grace period ends. A
       failing check names every problem, and those versions are never added.
-- [ ] A second executor that registers an FSM version already served is
+- [x] A second executor that registers an FSM version already served is
       rejected, with the FSM version named.
 - [ ] A shared conformance suite runs the same FSM fixtures (covering lazy guard
       selection across regions, action context threading, entry/exit/initial
@@ -480,10 +480,10 @@ connections).
       SPEC-014 failures) against the TS executor and the Python executor. Final
       state, context, error and archive arguments are identical to each other
       and to `@pgfsm/sync-worker`'s in-process results.
-- [ ] A handler that raises fails the step as `SyncOperationError`
+- [x] A handler that raises fails the step as `SyncOperationError`
       `{kind, name, message}`. SPEC-014 attempts and the final `error` status
       apply unchanged.
-- [ ] A call that exceeds `syncOperationDeadlineMs` counts as a failed attempt.
+- [x] A call that exceeds `syncOperationDeadlineMs` counts as a failed attempt.
       `startSyncWorkerGateway` rejects a deadline that isn't below the
       visibility timeout.
 - [ ] Killing the executor mid-macrostep: the step isn't archived and the
