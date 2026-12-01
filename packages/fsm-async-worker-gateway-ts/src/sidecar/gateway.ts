@@ -26,6 +26,7 @@
 
 import { getLogger } from "@logtape/logtape";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { safeHttp2Handler } from "../safe-http2-handler.ts";
 import {
   Code,
   ConnectError,
@@ -613,14 +614,15 @@ export class SidecarGateway {
     const adapter = connectNodeAdapter({ routes });
     // Carries the request's HTTP/2 session into the Session handler, so a
     // drained worker's connection can be closed (GOAWAY), not just its stream.
-    const handler = (
-      req: http2.Http2ServerRequest,
-      res: http2.Http2ServerResponse,
-    ) =>
-      this.currentHttp2Session.run(
-        req.stream.session as http2.ServerHttp2Session,
-        () => adapter(req, res),
-      );
+    // A malformed :authority must not end the process (#756).
+    const handler = safeHttp2Handler(
+      (req: http2.Http2ServerRequest, res: http2.Http2ServerResponse) =>
+        this.currentHttp2Session.run(
+          req.stream.session as http2.ServerHttp2Session,
+          () => adapter(req, res),
+        ),
+      ["@pgfsm/worker", "async-op-worker-gateway", "sidecar"],
+    );
 
     let server: http2.Http2Server | http2.Http2SecureServer;
     if (listener.kind === "tcp" && listener.tls) {

@@ -1,4 +1,6 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
+import * as http2 from "node:http2";
+import * as net from "node:net";
 import {
   FsmVersion,
   Heartbeat,
@@ -276,4 +278,50 @@ Deno.test({
     await assertRejects(() => Deno.stat(socketPath), Deno.errors.NotFound);
     await Deno.remove(dir, { recursive: true });
   },
+});
+
+Deno.test({
+  ...opts,
+  name:
+    "a request with a malformed :authority is served, and the server keeps running (#756)",
+  fn: () =>
+    withServer(["typescript"], noProblems, async ({ socketPath, server }) => {
+      // grpc-core's default for a unix: target: the percent-encoded path.
+      // Before #756 connect-node threw on it outside any promise, which ended
+      // the process.
+      const client = http2.connect("http://localhost", {
+        createConnection: () => net.connect(socketPath),
+      });
+      try {
+        const status = await new Promise<number | undefined>(
+          (resolve, reject) => {
+            const req = client.request({
+              ":method": "POST",
+              ":path": "/pgfsm.syncexecutor.v1.SyncExecutorService/Session",
+              ":authority": encodeURIComponent(socketPath),
+              "content-type": "application/grpc",
+              "te": "trailers",
+            });
+            req.on(
+              "response",
+              (headers) => resolve(headers[":status"] as number | undefined),
+            );
+            req.on("error", reject);
+            req.end();
+          },
+        );
+        assertEquals(status, 200);
+      } finally {
+        client.close();
+      }
+      // Still serving: an executor registers as usual.
+      const executor = dial(socketPath);
+      try {
+        executor.send(register("ts-1", "typescript"));
+        assertEquals((await ackOf(executor)).accepted, true);
+        assert(server.session("ts-1"));
+      } finally {
+        executor.close();
+      }
+    }),
 });

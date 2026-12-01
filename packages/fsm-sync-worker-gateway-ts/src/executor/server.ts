@@ -29,6 +29,7 @@ import {
   type ServiceImpl,
 } from "@connectrpc/connect";
 import * as http2 from "node:http2";
+import { safeHttp2Handler } from "../safe-http2-handler.ts";
 import { SyncExecutorService } from "@pgfsm/proto-codegen-sync/syncexecutor/v1/connect";
 import { SyncOperationTransportError } from "@pgfsm/fsm-engine";
 import {
@@ -367,7 +368,13 @@ export class SyncExecutorServer {
         } as unknown as Partial<ServiceImpl<typeof SyncExecutorService>>,
       );
     };
-    const server = http2.createServer(connectNodeAdapter({ routes }));
+    const server = http2.createServer(
+      // A malformed :authority must not end the process (#756).
+      safeHttp2Handler(connectNodeAdapter({ routes }), [
+        "@pgfsm/fsmlet",
+        "executors",
+      ]),
+    );
     server.on("session", (session) => {
       this.http2Sessions.add(session);
       session.once("close", () => this.http2Sessions.delete(session));
