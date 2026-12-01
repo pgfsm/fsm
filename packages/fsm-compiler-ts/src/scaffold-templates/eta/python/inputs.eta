@@ -1,0 +1,16 @@
+# <%~ it.label %>: <%~ it.name %>
+# Builds this invoke's input when it starts (SPEC-013): the sync executor
+# calls it with the instance's context and the event that entered the state,
+# and the actor receives what it returns (JSON). For an invoked child FSM,
+# return a dict: it's merged over the child's declared context.
+<% if (it.mapperSource) { -%>
+#
+# machine.ts's input function, for reference (port it here):
+<% for (const line of it.mapperSource.split("\n")) { -%>
+#   <%~ line %>
+<% } -%>
+<% } -%>
+def <%~ it.fnName %>(context, event, params, meta):
+    # <%~ it.todo %>
+    return None
+

@@ -89,7 +89,7 @@ USAGE
 COMMANDS
   generate-fsm-json                   Generate fsm.json + xstate-fsm.json from a plugin-root folder (written in place, next to each machine.ts) or a single machine.ts file (--fsm-name/--fsm-version required; written to {cwd}/fsm/<fsmName>/<fsmVersion>/ only if compilation succeeds — machine.ts itself is not copied)
   generate-async-logic                Scaffold actor stubs (per invoke object's asyncOperationLanguage), for a plugin-root folder or a single fsm.json (--fsm-name/--fsm-version required for a single fsm.json). Always written to {cwd}/async-worker/<lang>/<fsmName>/<fsmVersion>/, independent of --folder's own location — --output is not used. The aggregate registry/worker SDK (TypeScript: run-async-worker.ts + deno.json importing @pgfsm/async-worker-sdk; Python: run_async_worker.py + pyproject.toml pinning pgfsm-async-worker-sdk; Rust: src/main.rs + Cargo.toml depending on the pgfsm-async-worker-sdk crate; Go: main.go + go.mod requiring the fsm-async-worker-sdk-go module; actor-registry-aggregate.generated.ts, etc.) are written to {cwd}/async-worker/<lang>/
-  generate-sync-logic                 Scaffold action/guard/delay stubs in --lang language(s), for a plugin-root folder or a single fsm.json (--fsm-name/--fsm-version required for a single fsm.json). Always written to {cwd}/sync-worker/typescript/<fsmName>/<fsmVersion>/, independent of --folder's own location — --output is not used. Once the aggregate registry exists, also writes a runnable run-sync-worker.ts + deno.json at {cwd}/sync-worker/typescript/ — --project-name sets that deno.json's own name (defaults to a random sync-worker-<8 hex chars> otherwise)
+  generate-sync-logic                 Scaffold action/guard/delay/input stubs for a plugin-root folder or a single fsm.json (--fsm-name/--fsm-version required for a single fsm.json), in each FSM version's one sync language (SPEC-018): the language already on disk, else --lang, else typescript. Written to {cwd}/sync-worker/<lang>/<fsmName>/<fsmVersion>/, independent of --folder's own location — --output is not used. For typescript and python also writes each version's registry, the aggregate registry and a runnable sync executor at {cwd}/sync-worker/<lang>/ (typescript: run-sync-executor.ts, run-sync-worker.ts and deno.json; python: run_sync_executor.py and pyproject.toml) — --project-name names those projects (deno.json defaults to a random sync-worker-<8 hex chars>). Rust and Go get stubs only (SPEC-018 milestone 2)
   generate-all                        Run generate-fsm-json, then generate-async-logic, then generate-sync-logic in sequence, for a folder, a single machine.ts file, or a single fsm.json file. Always writes {cwd}/async-worker/ and {cwd}/sync-worker/ (run it from your app root) — --output is not accepted. A single machine.ts compiles into {cwd}/fsm/<fsmName>/<fsmVersion>/ like generate-fsm-json; a single fsm.json skips generate-fsm-json and is copied there. Either single-file mode requires --fsm-name/--fsm-version. In folder mode, one step's partial failure across some FSMs doesn't block the next step from running for the rest
   create-async-logic                  Scaffold a single actor stub in the shared, non-FSM-scoped async-op pool (--function-name/--function-version required; no --folder — always anchored at {cwd}). Always written to {cwd}/async-worker/<lang>/sharedAsyncOperation/<functionVersion>/actors/<functionName>/<functionName>.ext. Also rewrites that language's registry at {cwd}/async-worker/<lang>/sharedAsyncOperation/<functionVersion>/actor-registry.generated.ext (scoped to that function-version's own actors), and refreshes that language's FSM-scoped aggregate registry too ({cwd}/async-worker/<lang>/actor-registry-aggregate.generated.ext, or Go's {cwd}/async-worker/go/actor-registry-aggregate-generated/) — but not the worker SDK (run-async-worker.ts/run_async_worker.py/etc), which still needs a generate-async-logic/generate-all run
   delete                              Delete generated fsm.json / xstate-fsm.json files (version folders without a machine.ts are kept). {cwd}/sync-worker/ and {cwd}/async-worker/ stub folders are kept unless --include-workers is passed
@@ -100,12 +100,12 @@ COMMANDS
 OPTIONS
   -c, --command <command>             Command to run (required)
   -f, --folder <folder>               Path to FSM folder, .ts file, or fsm.json file (required for every command except create-async-logic, which takes no --folder at all; a .ts file is accepted for generate-fsm-json/generate-all only, and requires --fsm-name/--fsm-version; a fsm.json file is accepted for generate-sync-logic/generate-async-logic/generate-all/validate-sync-operation only, and requires --fsm-name/--fsm-version)
-  -l, --lang <langs>                  Comma-separated language(s): typescript, python, rust, go. For generate-sync-logic/generate-all defaults to typescript; for validate-async-operation defaults to all languages; for create-async-logic a single language is required
+  -l, --lang <langs>                  Language(s): typescript, python, rust, go. For generate-sync-logic/generate-all exactly one: the sync language of FSM versions not generated yet (a version keeps the language it was generated in; asking a single fsm.json for another is an error); defaults to typescript. For validate-async-operation comma-separated, defaulting to all languages; for create-async-logic a single language is required
   -n, --function-name <name>           Function name, e.g. checkCreditScore (create-async-logic only, required — these actors have no owning FSM, so this is unrelated to --fsm-name)
   -F, --function-version <version>     Function version folder name, e.g. v01 (create-async-logic only, required — unrelated to --fsm-version)
   -N, --fsm-name <name>                FSM name, e.g. creditCheck (generate-sync-logic/generate-async-logic/validate-sync-operation/generate-all: required when --folder is a single fsm.json file; generate-fsm-json/generate-all: required when --folder is a single machine.ts file)
   -V, --fsm-version <version>          FSM version folder name, e.g. v01 (same commands and cases as --fsm-name; for a machine.ts it also fills in missing asyncOperationVersion)
-  --project-name <name>                Name for the generated run-sync-worker.ts's deno.json (generate-sync-logic only, optional — defaults to a random sync-worker-<8 hex chars> when omitted)
+  --project-name <name>                Name for the generated sync executor projects' deno.json and pyproject.toml (generate-sync-logic only, optional — deno.json defaults to a random sync-worker-<8 hex chars> when omitted)
   --overwrite <mode>                   all (default) rewrites every file; generated-only keeps existing scaffolded files — action/guard/delay and actor stubs, per-actor go.mod, the TS/Python/Rust worker entry files and their deno.json/pyproject.toml/Cargo.toml, .gitignore — and reports stub exports they're missing. Registries, manifests, fsm.json and the Go worker module are always rewritten
   --force                              Overwrite {cwd}/fsm/<fsmName>/<fsmVersion>/fsm.json even when it belongs to a different machine id (generate-fsm-json/generate-all single-file mode only)
   --include-workers                    Also remove each FSM version's {cwd}/sync-worker/typescript/<fsmName>/<fsmVersion>/ and {cwd}/async-worker/<lang>/<fsmName>/<fsmVersion>/ folders, including implemented stubs (delete only)
@@ -124,7 +124,7 @@ EXAMPLES
   cd my-app && ${CLI_INVOCATION} -c generate-fsm-json -f ~/designs/checkout/machine.ts --fsm-name checkout --fsm-version v01
   ${CLI_INVOCATION} -c generate-async-logic -f apps/fsm-core-example/fsm
   ${CLI_INVOCATION} -c generate-async-logic -f apps/fsm-core-example/fsm/creditCheck/v01/fsm.json --fsm-name creditCheck --fsm-version v01
-  ${CLI_INVOCATION} -c generate-sync-logic -f apps/fsm-core-example/fsm --lang typescript,python
+  ${CLI_INVOCATION} -c generate-sync-logic -f apps/fsm-core-example/fsm --lang python
   ${CLI_INVOCATION} -c generate-sync-logic -f apps/fsm-core-example/fsm/creditCheck/v01/fsm.json --fsm-name creditCheck --fsm-version v01
   cd apps/fsm-core-example && ${CLI_INVOCATION} -c generate-all -f fsm
   cd apps/fsm-core-example && ${CLI_INVOCATION} -c generate-all -f fsm/creditCheck/v01/machine.ts --fsm-name creditCheck --fsm-version v01
@@ -150,11 +150,13 @@ const skipDirs = args["skip-dirs"]
   ? args["skip-dirs"].split(",").map((s: string) => s.trim())
   : [];
 
-// Languages for generate-sync-logic (comma-separated). Defaults to typescript.
+// The sync language for generate-sync-logic/generate-all: at most one, since
+// an FSM version has one sync language (SPEC-018). Omitted: each version keeps
+// the language on disk, and a new one is typescript.
 const langs: OperationLang[] =
   (args["lang"]
     ? args["lang"].split(",").map((s: string) => s.trim()).filter(Boolean)
-    : ["typescript"]) as OperationLang[];
+    : []) as OperationLang[];
 if (command === "generate-sync-logic" || command === "generate-all") {
   const invalidLangs = langs.filter((l) => !isOperationLang(l));
   if (invalidLangs.length > 0) {
@@ -168,14 +170,10 @@ if (command === "generate-sync-logic" || command === "generate-all") {
     printHelp();
     Deno.exit(1);
   }
-  // generate-sync-logic templates are only maintained/tested for typescript
-  // right now, even though OperationLang has other members. Reject the rest
-  // explicitly rather than letting them scaffold un-vetted stubs.
-  const unsupportedLangs = langs.filter((l) => l !== "typescript");
-  if (unsupportedLangs.length > 0) {
+  if (new Set(langs).size > 1) {
     logger.error(
-      "{command} currently only supports --lang typescript for sync-logic generation. Unsupported: {unsupported}",
-      { command, unsupported: unsupportedLangs.join(", ") },
+      "{command} takes one --lang, got {langs}: one FSM version can't have two sync languages (SPEC-018). Generate each FSM version in its own language (a single fsm.json with --fsm-name/--fsm-version).",
+      { command, langs: langs.join(", ") },
     );
     Deno.exit(1);
   }

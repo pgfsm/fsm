@@ -38,6 +38,21 @@ wrappers with the old registration-taking signatures, and
 paths below under `src/fsmlet/` other than those now live in the engine's
 `src/`.
 
+## Handler signatures: `signature: "spec018"` (#739)
+
+`registration-operations.ts` calls a registration marked `signature: "spec018"`
+as `(context, event, params, meta)` for every type, `meta` a frozen
+`SyncOperationMeta` (`type.ts`, the same shape as `@pgfsm/sync-worker-sdk`'s)
+built from the engine's `SyncOperationCall`, with no `deps` and no `msg`, and
+`params` `{}` when absent. Everything else keeps the old in-process arguments
+(listed in that file's doc comment), so existing registrations and stubs are
+untouched (SPEC-018: public API and handler signatures unchanged; the field is
+additive). `@pgfsm/compiler`'s generated registry sets it per entry when the
+stub on disk takes `SyncOperationMeta`, so one generated TS stub runs here and
+in a sync executor alike. Ships in 0.8 (not released yet); the compiler's
+generated `deno.json` pins `^0.8.0`. Tests:
+`test/registration-operations.test.ts`.
+
 ## Commands
 
 ```bash

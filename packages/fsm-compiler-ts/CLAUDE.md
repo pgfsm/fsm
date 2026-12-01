@@ -776,6 +776,68 @@ Gotcha for tests: Deno caches an imported `machine.ts` by URL, so recompiling a
 changed `machine.ts` at the same path in one process returns the old module. Use
 a fresh folder.
 
+## One sync language per FSM version; executor registries and entry points (SPEC-018, #739)
+
+Supersedes the "TypeScript only" notes in the sections above (#338, #342,
+SPEC-013's input stubs).
+
+- **Language per version** (`generate-sync-operation-logic.ts`):
+  `resolveSyncLanguage` reads which `sync-worker/<lang>/<fsmName>/<fsmVersion>/`
+  folders exist. On disk wins: in folder mode a different `--lang` is logged and
+  applies only to versions not generated yet; in single-file mode (`explicit`)
+  it's a `SyncLanguageConflictError`, as is a version on disk in two languages.
+  `requestedSyncLanguage` rejects more than one `--lang`; with none (the CLI's
+  and `generateAll`'s default is now `[]`, not `["typescript"]`), the language
+  on disk is used, else typescript. So `@pgfsm/cli add --force` on a Python
+  version stays Python. Folder mode still logs a version's error and goes on
+  (`eachVersionedFsmFolder`).
+- **Stubs:** every kind in every language, input stubs included
+  (`LanguageTemplateSet.stubs` is now total). TypeScript and Python take
+  `(context, event, params, meta)`; Rust and Go keep `(context, event)` until
+  their executors (milestone 2) define one. TypeScript's `meta` type comes from
+  the version's registry by a type-only import, written once per file by the TS
+  `preamble` (like Go's `package`). Non-TS input stubs carry the machine.ts
+  function as a comment. A numeric `after` key (`LITERAL_DELAY_KEY`, the same
+  test as fsm-engine's `resolveRaiseDelay`) is milliseconds: no stub, no
+  registration. Python names must be identifiers
+  (`assertPythonSyncOperationNames`, before anything is written).
+- **Registries** (`SyncRegistryLang`: typescript, python). Per version
+  `sync-operation-registry.generated.ts` /
+  `sync_operation_registry_generated.py` (relative imports, snake_case keys
+  matching `pgfsm.sync_worker_sdk`'s `SyncOperationRegistration`), aggregates
+  per language, each with `FSM_DEFINITION(S)`. The TS registry also exports
+  `SyncOperationMeta`, types `handler` as `(...args: any[])` (a stub declares
+  its own parameter types), and marks an entry `signature: "spec018"` when its
+  stub on disk mentions `SyncOperationMeta` (`stubTakesSpec018Signature`, a
+  render-time text check like `stubDeclaresMaxConcurrency`).
+  `@pgfsm/sync-worker` 0.8+ then calls it `(context, event, params, meta)`
+  in-process too, so one stub runs in both modes; a kept pre-#739 stub isn't
+  marked and keeps its old arguments. Marking every entry would have silently
+  reordered old stubs' arguments.
+- **Entry points** (scaffolded): TS `run-sync-executor.ts` (next to
+  `run-sync-worker.ts`; `deno.json` gains `@pgfsm/sync-worker-sdk`, an
+  `executor` task, `exports` pointing at it, and `@pgfsm/sync-worker@^0.8.0`; a
+  kept `deno.json` without the SDK is reported via `requiredNames`). Python
+  `run_sync_executor.py` + `pyproject.toml`
+  (`pgfsm-sync-worker-sdk>=0.1.0,<0.2`, name `--project-name` or
+  `pgfsm-sync-executor-python`). Both read `PGFSM_SYNC_EXECUTOR_SOCKET` (default
+  `DEFAULT_SYNC_EXECUTOR_SOCKET_PATH`, `/tmp/pgfsm-sync-worker-gateway.sock`)
+  and `PGFSM_SYNC_EXECUTOR_ID`. Rust and Go: stubs only, logged.
+- **Pins need releases:** `@pgfsm/sync-worker-sdk` and `pgfsm-sync-worker-sdk`
+  0.1.0 and `@pgfsm/sync-worker` 0.8.0 must be published before a generated
+  project installs; release the compiler after them.
+
+Tests: `test/sync-language.test.ts` (resolution, folder mode keeping each
+version's language, per-language aggregates, Rust/Go stubs only, Python name
+check), `test/operation-logic-scaffold.test.ts` (templates, the `spec018` mark,
+Python registry/aggregate/entry), `test/cli.test.ts` (`--lang` rules), and the
+acceptance checks: `test/generated-executor-entry.test.ts` generates
+`apps/fsm-core-example` in TypeScript inside the workspace and `deno check`s
+both entry points against the SDKs from source;
+`packages/fsm-sync-worker-sdk-python/tests/test_generated_project.py` does the
+same in Python (imports the aggregate, builds a `SyncExecutor`, calls every
+stub).
+
 ## npm publish (`deno task build:npm`)
 
 `scripts/build-npm.ts` builds the npm package via `@deno/dnt`, not `deno pack`

@@ -22,9 +22,7 @@ export type PreambleFn = (kind: OperationKind) => string;
 
 /** All templates for a single language. `preamble` defaults to `""` when absent. */
 export type LanguageTemplateSet = {
-  /** Input stubs (SPEC-013) are TypeScript only: the sync worker runs them. */
-  stubs: Record<Exclude<OperationKind, "inputs">, TemplateFn> & {
-    inputs?: TemplateFn;
-  };
+  /** Every kind, input stubs (SPEC-013) included, in every language (SPEC-018). */
+  stubs: Record<OperationKind, TemplateFn>;
   preamble?: PreambleFn;
 };

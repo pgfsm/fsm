@@ -1,5 +1,9 @@
 # <%~ it.label %>: <%~ it.name %>
-def <%~ it.fnName %>(context, event):
+# Called by the sync executor (SPEC-018) with the instance's context, the
+# event being processed, this guard's params and read-only meta
+# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return whether the transition
+# may be taken.
+def <%~ it.fnName %>(context, event, params, meta):
     # <%~ it.todo %>
     return True
 

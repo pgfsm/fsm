@@ -26,6 +26,11 @@ import { render as renderTsSyncOperationRegistry } from "./scaffold-templates/et
 import { render as renderTsSyncOperationRegistryAggregate } from "./scaffold-templates/eta/typescript/sync-operation-registry-aggregate.generated.ts";
 import { render as renderTsRunSyncWorker } from "./scaffold-templates/eta/typescript/run-sync-worker.generated.ts";
 import { render as renderTsSyncWorkerDenoJson } from "./scaffold-templates/eta/typescript/sync-worker-deno-json.generated.ts";
+import { render as renderTsRunSyncExecutor } from "./scaffold-templates/eta/typescript/run-sync-executor.generated.ts";
+import { render as renderPySyncOperationRegistry } from "./scaffold-templates/eta/python/sync-operation-registry.generated.ts";
+import { render as renderPySyncOperationRegistryAggregate } from "./scaffold-templates/eta/python/sync-operation-registry-aggregate.generated.ts";
+import { render as renderPyRunSyncExecutor } from "./scaffold-templates/eta/python/run-sync-executor.generated.ts";
+import { render as renderPySyncExecutorPyproject } from "./scaffold-templates/eta/python/sync-executor-pyproject.generated.ts";
 import { render as renderTsActorsRegistryAggregate } from "./scaffold-templates/eta/typescript/actors-registry-aggregate.generated.ts";
 import { render as renderPyActorsRegistry } from "./scaffold-templates/eta/python/actors-registry.generated.ts";
 import { render as renderPyActorsRegistryAggregate } from "./scaffold-templates/eta/python/actors-registry-aggregate.generated.ts";
@@ -185,11 +190,74 @@ export async function writeOperationModule(
   }
 }
 
-const SYNC_OPERATION_REGISTRY_FILE_NAME =
-  "sync-operation-registry.generated.ts";
+/**
+ * The sync languages that get a registry, FSM definitions and an executor
+ * entry point (SPEC-018, #739). Rust and Go executors are milestone 2: their
+ * stubs are written, but nothing runs them yet.
+ */
+export type SyncRegistryLang = Extract<OperationLang, "typescript" | "python">;
 
-/** One `SyncOperationRegistration` entry's import-vs-registered-name pair. */
-type SyncOperationEntry = { name: string; importName: string };
+export function isSyncRegistryLang(
+  lang: OperationLang,
+): lang is SyncRegistryLang {
+  return lang === "typescript" || lang === "python";
+}
+
+/** Per-version registry file name, by language. */
+export const SYNC_OPERATION_REGISTRY_FILE_NAMES: Record<
+  SyncRegistryLang,
+  string
+> = {
+  typescript: "sync-operation-registry.generated.ts",
+  python: "sync_operation_registry_generated.py",
+};
+
+/** Aggregate registry file name, by language. */
+export const AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAMES: Record<
+  SyncRegistryLang,
+  string
+> = {
+  typescript: "sync-operation-registry-aggregate.generated.ts",
+  python: "sync_operation_registry_aggregate_generated.py",
+};
+
+/**
+ * Where a generated executor entry point dials by default when
+ * PGFSM_SYNC_EXECUTOR_SOCKET isn't set: the socket to give
+ * `pgfsm-sync-worker-gateway --socket`.
+ */
+export const DEFAULT_SYNC_EXECUTOR_SOCKET_PATH =
+  "/tmp/pgfsm-sync-worker-gateway.sock";
+
+/**
+ * One `SyncOperationRegistration` entry's import-vs-registered-name pair.
+ * `spec018` (TypeScript): its stub takes `(context, event, params, meta)`, see
+ * {@linkcode stubTakesSpec018Signature}.
+ */
+type SyncOperationEntry = {
+  name: string;
+  importName: string;
+  spec018?: boolean;
+};
+
+/**
+ * Whether a TypeScript stub on disk takes the SPEC-018 arguments
+ * `(context, event, params, meta)`: stubs generated since #739 import
+ * `SyncOperationMeta`; older ones (kept, user-owned) don't, and keep the
+ * in-process arguments. The registry marks the first `signature: "spec018"`
+ * so `@pgfsm/sync-worker` calls them the way a sync executor does. Like
+ * {@linkcode stubDeclaresMaxConcurrency}, a text check at render time.
+ */
+export async function stubTakesSpec018Signature(
+  stubPath: string,
+): Promise<boolean> {
+  try {
+    return /\bSyncOperationMeta\b/.test(await Deno.readTextFile(stubPath));
+  } catch (err) {
+    if (isNotFoundError(err)) return false;
+    throw err;
+  }
+}
 
 /** One `import { names } from "path"` statement in the registry. */
 type SyncOperationImport = { names: string[]; path: string };
@@ -215,7 +283,7 @@ type SyncOperationModuleKind = Extract<
 >;
 
 function syncOperationImports(
-  lang: OperationLang,
+  lang: SyncRegistryLang,
   moduleKind: SyncOperationModuleKind,
   entries: SyncOperationEntry[],
 ): SyncOperationImport[] {
@@ -223,33 +291,58 @@ function syncOperationImports(
     const base = operationFileBaseName(e.name);
     return {
       names: [e.importName],
-      path: `./${moduleKind}/${base}/${base}.${operationFileExtension(lang)}`,
+      // Python: a relative import within the version's package.
+      path: lang === "python"
+        ? `.${moduleKind}.${base}.${base}`
+        : `./${moduleKind}/${base}/${base}.${operationFileExtension(lang)}`,
     };
   });
 }
 
 /**
- * Writes one version's `sync-operation-registry.generated.ts` — the
- * sync-logic counterpart of {@linkcode writeActorsRegistry}, combining that
- * version's action/guard/delay stubs (already written under
- * `<absSyncWorkerLangFolderPath>/{actions,guards,delays}/<name>/<name>.ts` by
- * {@linkcode writeOperationModule}) into one self-describing
- * `SyncOperationRegistration[]` a worker can iterate without importing each
- * kind's module separately. Written as a sibling of those three kind folders
- * — i.e. into `absSyncWorkerLangFolderPath` itself, not a `<kind>/` beneath
- * it — since it imports from all three. TypeScript only for now, matching
- * `generate-sync-logic`'s own current scope (the CLI rejects every other
- * `OperationLang` for this command).
+ * Throws unless every name a Python stub or registry uses is a valid Python
+ * identifier: the stub's folder and file (a dotted import path) and its
+ * function. Unlike a TS import specifier, Python can't import around a bad
+ * name.
+ */
+export function assertPythonSyncOperationNames(
+  kind: OperationKind,
+  names: string[],
+): void {
+  const invalid = [...new Set(names)].filter((name) => {
+    const { fnName } = deriveTemplateInput(kind, name, "python");
+    return !isValidPythonIdentifier(operationFileBaseName(name)) ||
+      !isValidPythonIdentifier(fnName);
+  });
+  if (invalid.length > 0) {
+    throw new Error(
+      `Python sync logic needs every ${kind} name to be a valid Python identifier (letters, digits, underscores, not starting with a digit, not a keyword); rename: ${
+        invalid.join(", ")
+      }`,
+    );
+  }
+}
+
+/**
+ * Writes one version's registry — `sync-operation-registry.generated.ts` or
+ * `sync_operation_registry_generated.py` — the sync-logic counterpart of
+ * {@linkcode writeActorsRegistry}: it imports that version's action, guard,
+ * delay and input stubs (written under
+ * `<absSyncWorkerLangFolderPath>/<kind>/<name>/<name>.<ext>` by
+ * {@linkcode writeOperationModule}) into one `SYNC_OPERATION_REGISTRATIONS`
+ * list, as a sibling of the kind folders.
  *
- * Also exports `FSM_DEFINITION`, carrying `fsmJsonSha256` (`@pgfsm/db`'s
- * `fsmJsonDigest` of the fsm.json these stubs came from), which the fsmlet
- * compares against the loaded definition at startup (SPEC-006).
+ * Also exports `FSM_DEFINITION`, carrying the `fsmJsonDigest` (`@pgfsm/db`)
+ * of the fsm.json these stubs came from, which the fsmlet compares against
+ * the loaded definition (SPEC-006; for an executor, at its registration,
+ * SPEC-018). TypeScript's also exports the `SyncOperationMeta` type its stubs
+ * import. TypeScript and Python only (see {@linkcode SyncRegistryLang}).
  */
 export async function writeSyncOperationRegistry(
   absSyncWorkerLangFolderPath: string,
   fsmName: string,
   fsmVersion: string,
-  lang: OperationLang,
+  lang: SyncRegistryLang,
   actions: string[],
   guards: string[],
   delays: string[],
@@ -294,41 +387,44 @@ export async function writeSyncOperationRegistry(
     }),
   );
 
+  if (lang === "typescript") {
+    for (const { moduleKind, entries } of kinds) {
+      for (const e of entries) {
+        const base = operationFileBaseName(e.name);
+        e.spec018 = await stubTakesSpec018Signature(
+          `${absSyncWorkerLangFolderPath}/${moduleKind}/${base}/${base}.ts`,
+        );
+      }
+    }
+  }
+
   await Deno.mkdir(absSyncWorkerLangFolderPath, { recursive: true });
-  const file =
-    `${absSyncWorkerLangFolderPath}/${SYNC_OPERATION_REGISTRY_FILE_NAME}`;
+  const file = `${absSyncWorkerLangFolderPath}/${
+    SYNC_OPERATION_REGISTRY_FILE_NAMES[lang]
+  }`;
+  const render = lang === "python"
+    ? renderPySyncOperationRegistry
+    : renderTsSyncOperationRegistry;
   await writeOwnedFile(
     file,
-    renderTsSyncOperationRegistry({
-      fsmName,
-      fsmVersion,
-      lang,
-      groups,
-      fsmJsonSha256,
-    }),
+    render({ fsmName, fsmVersion, lang, groups, fsmJsonSha256 }),
     "generated",
   );
   return file;
 }
 
-const AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAME =
-  "sync-operation-registry-aggregate.generated.ts";
-
 /**
  * Discovers every `<fsmName>/<fsmVersion>` group already written under
- * `absSyncWorkerTypescriptDir` — i.e. that has its own
- * {@linkcode writeSyncOperationRegistry} output
- * (`sync-operation-registry.generated.ts`) — the sync-logic counterpart of
- * `generate-async-operation-logic.ts`'s
+ * `absSyncWorkerLangDir` — i.e. that has its own
+ * {@linkcode writeSyncOperationRegistry} output — the sync-logic counterpart
+ * of `generate-async-operation-logic.ts`'s
  * {@linkcode collectRegisteredActorsFromAsyncWorkerDir}, simplified: sync
  * logic writes no manifest of its own, so `fsmName`/`fsmVersion` are read
  * directly off the two directory levels instead. Rebuilding from disk (not
  * just the group(s) the current run touched) keeps the aggregate complete
  * regardless of how many separate `generate-sync-logic` invocations — folder
- * mode and single-file `--fsm-json` mode alike — have contributed to
- * `absSyncWorkerTypescriptDir` over time; same rationale as the async
- * aggregate's own disk-rebuild. Returns `[]` when the directory doesn't exist
- * yet (e.g. `typescript` wasn't among the requested `langs`).
+ * mode and single-file mode alike — have contributed over time. Returns `[]`
+ * when the directory doesn't exist yet.
  *
  * Sorted by `fsmName` then `fsmVersion` before returning — `Deno.readDir`'s
  * iteration order isn't a stable contract, and an aggregate whose import
@@ -336,15 +432,14 @@ const AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAME =
  * unreviewable diff noise.
  */
 async function collectSyncOperationRegistryGroups(
-  absSyncWorkerTypescriptDir: string,
+  absSyncWorkerLangDir: string,
+  lang: SyncRegistryLang,
 ): Promise<{ fsmName: string; fsmVersion: string }[]> {
   const groups: { fsmName: string; fsmVersion: string }[] = [];
 
   let fsmEntries: Deno.DirEntry[];
   try {
-    fsmEntries = await Array.fromAsync(
-      Deno.readDir(absSyncWorkerTypescriptDir),
-    );
+    fsmEntries = await Array.fromAsync(Deno.readDir(absSyncWorkerLangDir));
   } catch (err) {
     if (isNotFoundError(err)) return groups;
     throw err;
@@ -352,11 +447,12 @@ async function collectSyncOperationRegistryGroups(
 
   for (const fsmEntry of fsmEntries) {
     if (!fsmEntry.isDirectory) continue;
-    const fsmDir = `${absSyncWorkerTypescriptDir}/${fsmEntry.name}`;
+    const fsmDir = `${absSyncWorkerLangDir}/${fsmEntry.name}`;
     for await (const versionEntry of Deno.readDir(fsmDir)) {
       if (!versionEntry.isDirectory) continue;
-      const registryPath =
-        `${fsmDir}/${versionEntry.name}/${SYNC_OPERATION_REGISTRY_FILE_NAME}`;
+      const registryPath = `${fsmDir}/${versionEntry.name}/${
+        SYNC_OPERATION_REGISTRY_FILE_NAMES[lang]
+      }`;
       try {
         await Deno.stat(registryPath);
       } catch (err) {
@@ -376,23 +472,24 @@ async function collectSyncOperationRegistryGroups(
 
 /**
  * Writes ONE aggregate sync-operation registry at
- * `<absSyncWorkerTypescriptDir>/sync-operation-registry-aggregate.generated.ts`
- * — combining every `<fsmName>/<fsmVersion>`'s own
- * `sync-operation-registry.generated.ts` (see
+ * `<absSyncWorkerLangDir>/sync-operation-registry-aggregate.generated.ts`
+ * (Python: `sync_operation_registry_aggregate_generated.py`) — combining every
+ * `<fsmName>/<fsmVersion>`'s own registry (see
  * {@linkcode writeSyncOperationRegistry}) into one
- * `SYNC_OPERATION_REGISTRATIONS` array, the same "one fixed file a worker
- * build imports" shape {@linkcode writeAggregateActorsRegistry} gives async
- * actors — a sync worker process serves every FSM's action/guard/delay
- * handlers, not just one. TypeScript only, matching `generate-sync-logic`'s
- * own current scope. Returns `undefined` (writes nothing) when no
- * `<fsmName>/<fsmVersion>` group exists yet under `absSyncWorkerTypescriptDir`.
+ * `SYNC_OPERATION_REGISTRATIONS` list and one `FSM_DEFINITIONS` list, the
+ * same "one fixed file a worker build imports" shape
+ * {@linkcode writeAggregateActorsRegistry} gives async actors. Returns
+ * `undefined` (writes nothing) when no `<fsmName>/<fsmVersion>` group exists
+ * yet under `absSyncWorkerLangDir`.
  */
 export async function writeAggregateSyncOperationRegistry(
-  absSyncWorkerTypescriptDir: string,
+  absSyncWorkerLangDir: string,
   allowEmpty = false,
+  lang: SyncRegistryLang = "typescript",
 ): Promise<string | undefined> {
   const groups = await collectSyncOperationRegistryGroups(
-    absSyncWorkerTypescriptDir,
+    absSyncWorkerLangDir,
+    lang,
   );
   // allowEmpty: scaffoldWorkerProjects writes a buildable, empty aggregate
   // before any FSM exists (#382).
@@ -402,37 +499,43 @@ export async function writeAggregateSyncOperationRegistry(
     const key = `${fsmName}/${fsmVersion}`;
     return { key, alias: groupKeyToIdentifier(key), relDir: `./${key}` };
   });
+  if (lang === "python") {
+    assertPythonAggregateImportPathsAreValid(groupList.map((g) => g.key));
+  }
 
-  await Deno.mkdir(absSyncWorkerTypescriptDir, { recursive: true });
-  const file =
-    `${absSyncWorkerTypescriptDir}/${AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAME}`;
-  await writeOwnedFile(
-    file,
-    renderTsSyncOperationRegistryAggregate({ groups: groupList }),
-    "generated",
-  );
+  await Deno.mkdir(absSyncWorkerLangDir, { recursive: true });
+  const file = `${absSyncWorkerLangDir}/${
+    AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAMES[lang]
+  }`;
+  const render = lang === "python"
+    ? renderPySyncOperationRegistryAggregate
+    : renderTsSyncOperationRegistryAggregate;
+  await writeOwnedFile(file, render({ groups: groupList }), "generated");
   return file;
 }
 
 const RUN_SYNC_WORKER_FILE_NAME = "run-sync-worker.ts";
+const RUN_SYNC_EXECUTOR_FILE_NAME = "run-sync-executor.ts";
 const SYNC_WORKER_DENO_JSON_FILE_NAME = "deno.json";
+const PY_RUN_SYNC_EXECUTOR_FILE_NAME = "run_sync_executor.py";
+const PY_SYNC_EXECUTOR_PYPROJECT_FILE_NAME = "pyproject.toml";
 
 /**
- * Writes a minimal runnable entry point,
- * `<absSyncWorkerTypescriptDir>/run-sync-worker.ts`, plus the `deno.json`
- * declaring `@pgfsm/sync-worker` as an npm import so that entry point's bare
- * specifier resolves — both siblings of
- * `sync-operation-registry-aggregate.generated.ts`
- * (see {@linkcode writeAggregateSyncOperationRegistry}), which `run-sync-worker.ts`
- * imports by relative path. `run-sync-worker.ts` itself is static content, no
- * per-project templating: it just imports `SYNC_OPERATION_REGISTRATIONS` and
- * calls `@pgfsm/sync-worker`'s `runFsmlet` with a `DATABASE_URL`-derived
- * `dbConfig` — mirrors `packages/fsm-sync-worker-ts/test-cli-sdk.ts` (adjusted
- * to the bare `@pgfsm/sync-worker` import this file needs, since it lives
- * alongside the aggregate registry rather than inside that package's own
- * tree). Only called when the aggregate registry itself was written (see
- * `generate-sync-operation-logic.ts`'s `writeSyncAggregateArtifacts`) — no
- * point in a runnable entry point importing an aggregate that doesn't exist.
+ * Writes the TypeScript entry points next to
+ * `sync-operation-registry-aggregate.generated.ts` (see
+ * {@linkcode writeAggregateSyncOperationRegistry}), plus the `deno.json` that
+ * resolves their bare imports:
+ *
+ * - `run-sync-executor.ts` (SPEC-018, #739): a sync executor
+ *   (`@pgfsm/sync-worker-sdk`) serving the aggregate's handlers to
+ *   `@pgfsm/sync-worker-gateway`. Stubs generated since SPEC-018 take its
+ *   `(context, event, params, meta)`.
+ * - `run-sync-worker.ts`: the in-process fsmlet (`@pgfsm/sync-worker`), which
+ *   calls handlers with its own, older arguments.
+ *
+ * All three are scaffolded (user-owned). A `deno.json` kept from before #739
+ * lacks `@pgfsm/sync-worker-sdk`, so it's a `requiredNames` entry:
+ * `--overwrite generated-only` reports it.
  *
  * `deno.json`'s own `name` field is `projectName` when the caller supplies
  * one (`generate-sync-logic --project-name`), or else a random
@@ -444,11 +547,21 @@ const SYNC_WORKER_DENO_JSON_FILE_NAME = "deno.json";
 export async function writeSyncWorkerRunner(
   absSyncWorkerTypescriptDir: string,
   projectName?: string,
-): Promise<{ runFile: string; denoJsonFile: string }> {
+): Promise<{ runFile: string; executorFile: string; denoJsonFile: string }> {
   await Deno.mkdir(absSyncWorkerTypescriptDir, { recursive: true });
 
   const runFile = `${absSyncWorkerTypescriptDir}/${RUN_SYNC_WORKER_FILE_NAME}`;
   await writeOwnedFile(runFile, renderTsRunSyncWorker({}), "scaffolded");
+
+  const executorFile =
+    `${absSyncWorkerTypescriptDir}/${RUN_SYNC_EXECUTOR_FILE_NAME}`;
+  await writeOwnedFile(
+    executorFile,
+    renderTsRunSyncExecutor({
+      defaultSocketPath: DEFAULT_SYNC_EXECUTOR_SOCKET_PATH,
+    }),
+    "scaffolded",
+  );
 
   const name = projectName ??
     `sync-worker-${crypto.randomUUID().split("-")[0]}`;
@@ -458,9 +571,48 @@ export async function writeSyncWorkerRunner(
     denoJsonFile,
     renderTsSyncWorkerDenoJson({ name }),
     "scaffolded",
+    ["@pgfsm/sync-worker-sdk"],
   );
 
-  return { runFile, denoJsonFile };
+  return { runFile, executorFile, denoJsonFile };
+}
+
+/**
+ * Writes the Python executor's entry point, `run_sync_executor.py`, and its
+ * uv `pyproject.toml` (pinning `pgfsm-sync-worker-sdk`) next to
+ * `sync_operation_registry_aggregate_generated.py` (SPEC-018, #739). Both are
+ * scaffolded (user-owned); a kept `pyproject.toml` that doesn't depend on
+ * `pgfsm-sync-worker-sdk` is reported under `--overwrite generated-only`.
+ * The project name is `projectName` when given, else
+ * `pgfsm-sync-executor-python`.
+ */
+export async function writePythonSyncExecutor(
+  absSyncWorkerPythonDir: string,
+  projectName?: string,
+): Promise<{ runFile: string; pyprojectFile: string }> {
+  await Deno.mkdir(absSyncWorkerPythonDir, { recursive: true });
+
+  const runFile = `${absSyncWorkerPythonDir}/${PY_RUN_SYNC_EXECUTOR_FILE_NAME}`;
+  await writeOwnedFile(
+    runFile,
+    renderPyRunSyncExecutor({
+      defaultSocketPath: DEFAULT_SYNC_EXECUTOR_SOCKET_PATH,
+    }),
+    "scaffolded",
+  );
+
+  const pyprojectFile =
+    `${absSyncWorkerPythonDir}/${PY_SYNC_EXECUTOR_PYPROJECT_FILE_NAME}`;
+  await writeOwnedFile(
+    pyprojectFile,
+    renderPySyncExecutorPyproject({
+      name: projectName ?? "pgfsm-sync-executor-python",
+    }),
+    "scaffolded",
+    ["pgfsm-sync-worker-sdk"],
+  );
+
+  return { runFile, pyprojectFile };
 }
 
 /**

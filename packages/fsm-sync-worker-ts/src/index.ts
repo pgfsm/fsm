@@ -16,6 +16,7 @@ export type {
   FsmletHandle,
   FsmletOptions,
   FsmStartupConfig,
+  SyncOperationMeta,
   SyncOperationRegistration,
 } from "./fsmlet/type.ts";
 export { runFsmlet, startFsmlet } from "./fsmlet/fsmlet.ts";

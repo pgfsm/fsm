@@ -369,16 +369,60 @@ Deno.test("cli generate-sync-logic rejects an invalid --lang", async () => {
   assertEquals(code, 1);
 });
 
-Deno.test("cli generate-sync-logic rejects a valid OperationLang other than typescript", async () => {
-  const { code } = await runCli([
+Deno.test("cli generate-sync-logic rejects two languages: one sync language per FSM version (SPEC-018)", async () => {
+  const { code, stderr } = await runCli([
     "-c",
     "generate-sync-logic",
     "-f",
     FSM_FOLDER,
     "--lang",
-    "python",
+    "typescript,python",
   ]);
   assertEquals(code, 1);
+  assertStringIncludes(stderr, "one FSM version can't have two sync languages");
+});
+
+Deno.test("cli generate-sync-logic --lang python writes the Python registry and executor; a second language for that version is refused (#739)", async () => {
+  const cwd = `${FIXTURE_ROOT}/python-sync-cwd`;
+  await Deno.mkdir(cwd, { recursive: true });
+  const single = (lang: string) =>
+    runCli(
+      [
+        "-c",
+        "generate-sync-logic",
+        "-f",
+        SINGLE_FSM_JSON,
+        "--fsm-name",
+        "creditCheck",
+        "--fsm-version",
+        "v01",
+        "--lang",
+        lang,
+      ],
+      undefined,
+      cwd,
+    );
+  assertEquals((await single("python")).code, 0);
+  const py = `${cwd}/sync-worker/python`;
+  for (
+    const file of [
+      "creditCheck/v01/sync_operation_registry_generated.py",
+      "creditCheck/v01/fsm.json",
+      "sync_operation_registry_aggregate_generated.py",
+      "run_sync_executor.py",
+      "pyproject.toml",
+    ]
+  ) {
+    assert((await Deno.stat(`${py}/${file}`)).isFile, file);
+  }
+  // Rerunning in the same language is fine; another one isn't.
+  assertEquals((await single("python")).code, 0);
+  const other = await single("typescript");
+  assertEquals(other.code, 1);
+  assertStringIncludes(
+    other.stderr,
+    "creditCheck/v01's sync logic is python, not typescript",
+  );
 });
 
 // --- generate-sync-logic single-fsm.json (--fsm-name/--fsm-version) mode ---

@@ -1,5 +1,13 @@
 // <%~ it.label %>: <%~ it.name %>
-export function <%~ it.fnName %>(context: any, event: any) {
+// Called in a sync executor or in-process (SPEC-018) with the instance's
+// context, the event being processed, this guard's params and read-only
+// meta. Return whether the transition may be taken.
+export function <%~ it.fnName %>(
+  context: any,
+  event: any,
+  params: any,
+  meta: SyncOperationMeta,
+): boolean {
   // <%~ it.todo %>
   return true;
 }

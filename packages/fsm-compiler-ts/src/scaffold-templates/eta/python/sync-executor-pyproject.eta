@@ -1,0 +1,23 @@
+# Scaffolded by fsm-compiler-ts, yours to edit -- add your sync operations'
+# own dependencies here. `--overwrite generated-only` (what @pgfsm/cli uses)
+# never rewrites it once it exists.
+# Python sync executor for @pgfsm/sync-worker-gateway (SPEC-018). The SDK
+# lives in the published pgfsm-sync-worker-sdk package; this directory holds
+# the sync operations, their compiler-generated registries and
+# run_sync_executor.py.
+#
+#   uv run run_sync_executor.py
+#
+# Without uv: `python3 -m pip install "pgfsm-sync-worker-sdk>=0.1.0,<0.2"`,
+# then `python3 run_sync_executor.py`.
+[project]
+name = <%~ JSON.stringify(it.name) %>
+version = "0.0.0"
+requires-python = ">=3.10"
+dependencies = [
+  "pgfsm-sync-worker-sdk>=0.1.0,<0.2",
+]
+
+[tool.uv]
+# An app, not an installable package: uv only manages its environment.
+package = false
