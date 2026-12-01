@@ -26,6 +26,23 @@ FSM_FOLDER = REPO / "apps" / "fsm-core-example" / "fsm"
 
 pytestmark = pytest.mark.skipif(DENO is None, reason="deno isn't on PATH")
 
+
+def _deno_binary() -> str:
+    """The real Deno executable. On CI `deno` is a proto shim that reads the
+    version from the repository's .prototools, so it fails when run from a
+    temp directory outside the repository (where the compiler must run, since
+    it writes to its working directory). Asked once from inside the repo."""
+    done = subprocess.run(
+        [DENO, "eval", "console.log(Deno.execPath())"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
 # Imported in a fresh interpreter: the generated FSM-name packages
 # (creditCheck, ...) go on sys.path, which shouldn't leak into other tests.
 CHECK = """
@@ -54,7 +71,7 @@ def test_generated_python_sync_logic_imports_against_the_sdk():
     with tempfile.TemporaryDirectory(prefix="pgfsm-gen-") as cwd:
         done = subprocess.run(
             [
-                DENO,
+                _deno_binary(),
                 "run",
                 "--allow-all",
                 "--config",
