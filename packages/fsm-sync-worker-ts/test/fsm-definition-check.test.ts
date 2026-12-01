@@ -11,7 +11,7 @@ import {
   classifyFsmDefinitions,
   FsmDefinitionCheckError,
   syncOperationsNamedIn,
-} from "../src/fsmlet/fsm-definition-check.ts";
+} from "@pgfsm/fsm-engine";
 import { fsmModulesToServe, startFsmlet } from "../src/fsmlet/fsmlet.ts";
 import type { SyncOperationRegistration } from "../src/fsmlet/type.ts";
 

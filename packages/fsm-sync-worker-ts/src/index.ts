@@ -24,13 +24,13 @@ export {
   SyncOperationError,
   type SyncOperationKind,
   type SyncOperationRetryOptions,
-} from "./fsmlet/sync-operation-error.ts";
+} from "@pgfsm/fsm-engine";
 export {
   checkFsmDefinitions,
   classifyFsmDefinitions,
   FsmDefinitionCheckError,
-} from "./fsmlet/fsm-definition-check.ts";
-export type { FsmDefinitionProblem } from "./fsmlet/fsm-definition-check.ts";
+} from "@pgfsm/fsm-engine";
+export type { FsmDefinitionProblem } from "@pgfsm/fsm-engine";
 export type { FsmDefinitionDigest } from "@pgfsm/db";
 export { claimScheduledForFsmlet, fsmletNotifyChannel } from "@pgfsm/db";
 export type { FsmDispatchEntry } from "@pgfsm/db";

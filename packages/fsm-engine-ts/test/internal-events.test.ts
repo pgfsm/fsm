@@ -7,7 +7,7 @@ import {
   isActiveStatus,
   nextInternalEvent,
   takeNextEvent,
-} from "../src/fsmlet/internal-events.ts";
+} from "../src/internal-events.ts";
 
 type MessageRecord = Database["pgmq"]["CompositeTypes"]["message_record"];
 type FsmInstanceRow = Database["fsm_core"]["Tables"]["fsm_instance"]["Row"];

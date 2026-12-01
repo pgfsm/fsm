@@ -18,8 +18,10 @@ import {
   requireFsmCoreVersion,
 } from "@pgfsm/db";
 import { startFSMWorkerWithDBLock } from "./fsmworker.ts";
-import { checkFsmDefinitions } from "./fsm-definition-check.ts";
-import { validateSyncOperationRetry } from "./sync-operation-error.ts";
+import {
+  checkFsmDefinitions,
+  validateSyncOperationRetry,
+} from "@pgfsm/fsm-engine";
 
 const logger = getLogger(["@pgfsm/fsmlet"]);
 

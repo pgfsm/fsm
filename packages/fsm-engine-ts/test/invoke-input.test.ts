@@ -1,8 +1,5 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import {
-  type InputProblem,
-  invokeWithInput,
-} from "../src/fsmlet/invoke-input.ts";
+import { type InputProblem, invokeWithInput } from "../src/invoke-input.ts";
 
 const invoke = (fields: Record<string, unknown> = {}) => ({
   type: "xstate.invoke",

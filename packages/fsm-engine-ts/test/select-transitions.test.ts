@@ -3,7 +3,7 @@ import {
   type GuardRef,
   selectTransitions,
   type TransitionCandidate,
-} from "../src/fsmlet/select-transitions.ts";
+} from "../src/select-transitions.ts";
 
 const t = (
   id: number,
