@@ -10,7 +10,11 @@ export {
   type SyncOperations,
   type SyncOperationType,
 } from "./operations.ts";
-export { startFSMWorker, startFSMWorkerWithDBLock } from "./fsmworker.ts";
+export {
+  INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S,
+  startFSMWorker,
+  startFSMWorkerWithDBLock,
+} from "./fsmworker.ts";
 export {
   macrostepV2,
   runActionImplementation,
@@ -28,6 +32,7 @@ export {
   SyncOperationError,
   type SyncOperationKind,
   type SyncOperationRetryOptions,
+  SyncOperationTransportError,
   validateSyncOperationRetry,
 } from "./sync-operation-error.ts";
 export {

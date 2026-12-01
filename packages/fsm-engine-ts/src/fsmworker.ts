@@ -25,6 +25,12 @@ import {
 } from "./sync-operation-error.ts";
 import { runStepWithRetry } from "./step-retry.ts";
 
+/**
+ * How long a message read from an instance's queue stays invisible to other
+ * readers. A sync operation's deadline must stay below it (SPEC-018).
+ */
+export const INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S = 30;
+
 export async function startFSMWorker(
   deps: DBDeps,
   queueName: string,
@@ -34,7 +40,7 @@ export async function startFSMWorker(
   signal?: AbortSignal,
   syncOperationRetry?: SyncOperationRetryOptions,
 ) {
-  const visibilityTimeout = 30;
+  const visibilityTimeout = INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S;
   const maxAttempts = maxAttemptsFor(syncOperationRetry, fsm_name);
   logger.info(
     "Started FSM worker for queue: {queueName} with fsm_name {fsmName} and fsm_version {fsmVersion}",
