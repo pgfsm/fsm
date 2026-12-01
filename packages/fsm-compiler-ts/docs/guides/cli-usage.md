@@ -489,7 +489,7 @@ deno run --allow-all packages/fsm-ctl-ts/src/cli/pgfsmctl.ts fsm load apps/fsm-c
 
 ## Known Limitations
 
-See [cli-gaps.md](./cli-gaps.md) for the full audit.
+See [cli-gaps.md](../todo/cli-gaps.md) for the full audit.
 
 - `load` requires a live PostgreSQL connection and is not covered by automated
   tests

@@ -101,6 +101,7 @@ each language uses its ecosystem's standard tooling.
 | TypeScript / JS | **`deno lint`** + **`deno fmt`**     | Built into Deno; enabled in the editor via `.vscode/settings.json` and enforced in CI (`ci.yml`)    |
 | Rust            | **`cargo fmt`** + **`cargo clippy`** | Enforced in CI (`ci.yml`, clippy with `-D warnings` on the `pg15` feature)                          |
 | Editor-level    | **Prettier**, **ESLint**             | Recommended VS Code extensions (`.vscode/extensions.json`) — editor convenience, not enforced in CI |
+| Markdown links  | **lychee** (offline)                 | Relative links and `#anchors` in every tracked `.md` file resolve; CI's `Docs links` job (#767)     |
 
 ---
 
@@ -139,26 +140,35 @@ All workflows live in `.github/workflows/`.
 All `uses:` actions are **pinned to commit SHAs** (with a `# vX.Y.Z` comment)
 for supply-chain safety; Renovate keeps the digests updated.
 
-| Workflow             | Trigger                                                                                                        | Tool(s)                                                                          | Purpose                                                                         |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `ci.yml`             | push `main`, PR                                                                                                | `deno fmt/lint/test` + `cargo fmt/clippy`                                        | Lint, format & unit-test gate                                                   |
-| `codeql.yml`         | push `main`, PR, weekly cron                                                                                   | `github/codeql-action`                                                           | SAST for TypeScript + Rust                                                      |
-| `reuse.yml`          | push `main`, PR                                                                                                | `fsfe/reuse-action`                                                              | License/SPDX compliance                                                         |
-| `gitleaks.yml`       | push `main`, PR                                                                                                | `j178/prek-action` → gitleaks                                                    | Secret scanning                                                                 |
-| `sbom.yml`           | push `main`, PR, release                                                                                       | cdxgen + grype + `upload-artifact` + `action-gh-release` + `anchore/sbom-action` | SBOM generation, CVE scan, attach SBOM to releases, dependency-graph submission |
-| `cla.yml`            | issue comment, `pull_request_target`                                                                           | `contributor-assistant/github-action`                                            | Contributor License Agreement checks                                            |
-| `pypi-publish.yml`   | tag push (`async-worker-sdk-py-v*`)                                                                            | `setup-python` + `uv build` + `pypa/gh-action-pypi-publish`                      | Publish `pgfsm-async-worker-sdk` to PyPI                                        |
-| `crates-publish.yml` | tag push (`async-worker-sdk-rs-v*`)                                                                            | `cargo test` + `cargo publish`                                                   | Publish the `pgfsm-async-worker-sdk` crate to crates.io                         |
-| `go-publish.yml`     | tag push (`async-worker-sdk-go-v*`)                                                                            | `go test` + `git tag` + Go module proxy                                          | Release the `fsm-async-worker-sdk-go` Go module                                 |
-| `npm-publish.yml`    | tag push (`compiler-v*`/`cli-v*`/`ctl-v*`/`db-v*`/`sync-worker-v*`/`async-worker-sdk-v*`/`logging-v*`), manual | `setup-toolchain` + dnt / `deno pack` + `npm stage publish` (OIDC)               | Stage TS packages on npm; a maintainer approves (see below)                     |
+| Workflow             | Trigger                                                                                                        | Tool(s)                                                                                  | Purpose                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ci.yml`             | push `main`, PR                                                                                                | `deno fmt/lint/check/test`, the SDKs' own tests, Supabase + pgTAP, journey tests, lychee | Lint, format, type-check, test and docs-link gate                               |
+| `codeql.yml`         | push `main`, PR (not docs-only, #767), weekly cron                                                             | `github/codeql-action`                                                                   | SAST for TypeScript + Rust                                                      |
+| `reuse.yml`          | push `main`, PR                                                                                                | `fsfe/reuse-action`                                                                      | License/SPDX compliance                                                         |
+| `gitleaks.yml`       | push `main`, PR                                                                                                | `j178/prek-action` → gitleaks                                                            | Secret scanning                                                                 |
+| `sbom.yml`           | push `main`, PR (not docs-only, #767), release                                                                 | cdxgen + grype + `upload-artifact` + `action-gh-release` + `anchore/sbom-action`         | SBOM generation, CVE scan, attach SBOM to releases, dependency-graph submission |
+| `cla.yml`            | issue comment, `pull_request_target`                                                                           | `contributor-assistant/github-action`                                                    | Contributor License Agreement checks                                            |
+| `pypi-publish.yml`   | tag push (`async-worker-sdk-py-v*`)                                                                            | `setup-python` + `uv build` + `pypa/gh-action-pypi-publish`                              | Publish `pgfsm-async-worker-sdk` to PyPI                                        |
+| `crates-publish.yml` | tag push (`async-worker-sdk-rs-v*`)                                                                            | `cargo test` + `cargo publish`                                                           | Publish the `pgfsm-async-worker-sdk` crate to crates.io                         |
+| `go-publish.yml`     | tag push (`async-worker-sdk-go-v*`)                                                                            | `go test` + `git tag` + Go module proxy                                                  | Release the `fsm-async-worker-sdk-go` Go module                                 |
+| `npm-publish.yml`    | tag push (`compiler-v*`/`cli-v*`/`ctl-v*`/`db-v*`/`sync-worker-v*`/`async-worker-sdk-v*`/`logging-v*`), manual | `setup-toolchain` + dnt / `deno pack` + `npm stage publish` (OIDC)                       | Stage TS packages on npm; a maintainer approves (see below)                     |
 
-> **CI test scope:** `ci.yml` runs only the DB-free unit suites
-> (`packages/fsm-compiler-ts`, `packages/fsm-api-ts/stoker-src`), plus
-> `packages/fsm-async-worker-sdk-python`'s pytest suite via `uv` and
-> `packages/fsm-async-worker-sdk-rust`'s `cargo test`/`clippy` and
-> `packages/fsm-async-worker-sdk-go`'s `go vet`/`go test -race`. The route/db
-> integration tests need a live Postgres + `fsm_core` extension and are excluded
-> until a service container is added.
+> **What a PR runs (`ci.yml`):** its `Changed paths` job decides, from the files
+> the PR changes, which jobs can be affected; pushes to `main` always run
+> everything, and the one required check, `CI result`, treats a skipped job as
+> passing.
+>
+> - **Every PR:** `deno fmt --check` (markdown included), `deno lint`
+>   (non-blocking), the pg-types, SQL-clock and licence checks, and **Docs
+>   links** (lychee, offline: every tracked `.md` file's relative links and
+>   `#anchors`), plus the separate `prek`, `reuse`, `gitleaks` and PR-convention
+>   workflows.
+> - **Unless the PR is docs-only (#767)** (every changed file is markdown,
+>   `docs/`, licence text or editor/agent config): the Deno type-check and unit
+>   tests, the four SDK jobs, CodeQL and `sbom`.
+> - **Unless it can't affect the database (#606):** the pgTAP job and the
+>   journey/conformance tests (`SPEC-011 end-to-end`), and the compose e2e.
+> - **Only for the pgrx crate (#699):** its `cargo fmt`/`clippy` jobs.
 
 ---
 
