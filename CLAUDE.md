@@ -81,8 +81,9 @@ working there instead of duplicating detail here.
 ## Licensing (SPEC-017)
 
 The engine (`packages/database-src`, `packages/database-src-extension`,
-`packages/fsm-api-ts`, `packages/fsm-async-worker-gateway-ts`) is AGPL-3.0-only;
-everything else is Apache-2.0, including fsm_core's contract files
+`packages/fsm-api-ts`, `packages/fsm-async-worker-gateway-ts`,
+`packages/fsm-sync-worker-gateway-ts`) is AGPL-3.0-only; everything else is
+Apache-2.0, including fsm_core's contract files
 (`database-src/fsm.machine.schema.*.json`, `xstate.machine.schema.json`,
 `generated/`). `REUSE.toml` is the source of truth. `scripts/check-licenses.ts`
 (CI + prek) fails when a manifest, `build-npm.ts` or `LICENSE` file disagrees

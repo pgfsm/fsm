@@ -1,4 +1,5 @@
 import { getLogger } from "@logtape/logtape";
+import { licenseNotice } from "./license.ts";
 // @ts-types="@types/pg"
 import { Pool, type PoolClient, type PoolConfig } from "pg";
 import {
@@ -229,6 +230,16 @@ export async function startSyncWorkerGateway(
   logger.info(
     "Sync worker gateway {fsmletId} listening on {socketPath} for {languages} executors",
     { fsmletId, socketPath, languages: languages.join(", ") },
+  );
+  // AGPL-3.0 §13 (#761): every entry point starts here, the CLI and a
+  // project's generated run-sync-gateway.ts alike.
+  const notice = licenseNotice(Deno.env.get("PGFSM_SOURCE_URL"));
+  logger.info(
+    "@pgfsm/sync-worker-gateway: licence {license}, source {source}",
+    {
+      license: notice.license,
+      source: notice.source,
+    },
   );
 
   // Step 5's running instances, by instance id.

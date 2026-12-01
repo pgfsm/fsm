@@ -529,10 +529,10 @@ Milestone 2 (Rust and Go executors) is cut once milestone 1 lands.
 
 ## Open questions
 
-- **The gateway's license.** It's Apache-2.0 for now. It's a deployable server
-  like the AGPL-3.0-only Activity Gateway, so it may belong under AGPL (SPEC-017
-  amendment, `REUSE.toml`). `@pgfsm/fsm-engine` stays Apache-2.0, since
-  `@pgfsm/sync-worker` links it.
+- **The gateway's license.** Resolved (#761): AGPL-3.0-only, like the Activity
+  Gateway, since it's a deployable server (`REUSE.toml`); it logs its licence
+  and source at startup (AGPL-3.0 §13). `@pgfsm/fsm-engine` stays Apache-2.0,
+  since `@pgfsm/sync-worker` links it.
 - **Work claimed for an FSM version nobody serves.**
   `claim_scheduled_for_fsmlet` doesn't filter by `fsm_modules`, so the gateway
   can claim an entry routed before an executor left. The claim deletes the
