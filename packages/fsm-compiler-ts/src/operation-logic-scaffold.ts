@@ -27,6 +27,8 @@ import { render as renderTsSyncOperationRegistryAggregate } from "./scaffold-tem
 import { render as renderTsRunSyncWorker } from "./scaffold-templates/eta/typescript/run-sync-worker.generated.ts";
 import { render as renderTsSyncWorkerDenoJson } from "./scaffold-templates/eta/typescript/sync-worker-deno-json.generated.ts";
 import { render as renderTsRunSyncExecutor } from "./scaffold-templates/eta/typescript/run-sync-executor.generated.ts";
+import { render as renderTsRunSyncGateway } from "./scaffold-templates/eta/typescript/run-sync-gateway.generated.ts";
+import { render as renderTsSyncExecutorLanguages } from "./scaffold-templates/eta/typescript/sync-executor-languages.generated.ts";
 import { render as renderPySyncOperationRegistry } from "./scaffold-templates/eta/python/sync-operation-registry.generated.ts";
 import { render as renderPySyncOperationRegistryAggregate } from "./scaffold-templates/eta/python/sync-operation-registry-aggregate.generated.ts";
 import { render as renderPyRunSyncExecutor } from "./scaffold-templates/eta/python/run-sync-executor.generated.ts";
@@ -471,6 +473,25 @@ async function collectSyncOperationRegistryGroups(
 }
 
 /**
+ * The executor languages (TypeScript, Python) that have at least one FSM
+ * version's registry under `<absSyncWorkerRootDir>/<lang>/`: what the gateway
+ * should accept (`sync-executor-languages.generated.ts`, #740).
+ */
+export async function syncExecutorLanguagesOnDisk(
+  absSyncWorkerRootDir: string,
+): Promise<SyncRegistryLang[]> {
+  const languages: SyncRegistryLang[] = [];
+  for (const lang of ["typescript", "python"] as const) {
+    const groups = await collectSyncOperationRegistryGroups(
+      `${absSyncWorkerRootDir}/${lang}`,
+      lang,
+    );
+    if (groups.length > 0) languages.push(lang);
+  }
+  return languages;
+}
+
+/**
  * Writes ONE aggregate sync-operation registry at
  * `<absSyncWorkerLangDir>/sync-operation-registry-aggregate.generated.ts`
  * (Python: `sync_operation_registry_aggregate_generated.py`) — combining every
@@ -516,26 +537,32 @@ export async function writeAggregateSyncOperationRegistry(
 
 const RUN_SYNC_WORKER_FILE_NAME = "run-sync-worker.ts";
 const RUN_SYNC_EXECUTOR_FILE_NAME = "run-sync-executor.ts";
+const RUN_SYNC_GATEWAY_FILE_NAME = "run-sync-gateway.ts";
+const SYNC_EXECUTOR_LANGUAGES_FILE_NAME =
+  "sync-executor-languages.generated.ts";
 const SYNC_WORKER_DENO_JSON_FILE_NAME = "deno.json";
 const PY_RUN_SYNC_EXECUTOR_FILE_NAME = "run_sync_executor.py";
 const PY_SYNC_EXECUTOR_PYPROJECT_FILE_NAME = "pyproject.toml";
 
 /**
- * Writes the TypeScript entry points next to
+ * Writes the TypeScript project at `sync-worker/typescript/`, next to
  * `sync-operation-registry-aggregate.generated.ts` (see
- * {@linkcode writeAggregateSyncOperationRegistry}), plus the `deno.json` that
- * resolves their bare imports:
+ * {@linkcode writeAggregateSyncOperationRegistry}), with the `deno.json` that
+ * resolves its bare imports. It holds the fsmlet whatever the sync languages:
  *
- * - `run-sync-executor.ts` (SPEC-018, #739): a sync executor
- *   (`@pgfsm/sync-worker-sdk`) serving the aggregate's handlers to
- *   `@pgfsm/sync-worker-gateway`. Stubs generated since SPEC-018 take its
- *   `(context, event, params, meta)`.
- * - `run-sync-worker.ts`: the in-process fsmlet (`@pgfsm/sync-worker`), which
- *   calls handlers with its own, older arguments.
+ * - `run-sync-gateway.ts` (SPEC-018, #740): the executor-mode fsmlet,
+ *   `@pgfsm/sync-worker-gateway`, accepting executors of
+ *   `sync-executor-languages.generated.ts`'s languages: `languages`, the
+ *   languages with FSM versions on disk, rewritten every run.
+ * - `run-sync-executor.ts` (#739): the TypeScript sync executor
+ *   (`@pgfsm/sync-worker-sdk`) serving the aggregate's handlers.
+ * - `run-sync-worker.ts`: the in-process fsmlet (`@pgfsm/sync-worker`), for
+ *   a TypeScript-only project.
  *
- * All three are scaffolded (user-owned). A `deno.json` kept from before #739
- * lacks `@pgfsm/sync-worker-sdk`, so it's a `requiredNames` entry:
- * `--overwrite generated-only` reports it.
+ * The entry points and `deno.json` are scaffolded (user-owned). A `deno.json`
+ * kept from before #739/#740 lacks `@pgfsm/sync-worker-sdk` or
+ * `@pgfsm/sync-worker-gateway`, so they're `requiredNames` entries:
+ * `--overwrite generated-only` reports them.
  *
  * `deno.json`'s own `name` field is `projectName` when the caller supplies
  * one (`generate-sync-logic --project-name`), or else a random
@@ -547,7 +574,14 @@ const PY_SYNC_EXECUTOR_PYPROJECT_FILE_NAME = "pyproject.toml";
 export async function writeSyncWorkerRunner(
   absSyncWorkerTypescriptDir: string,
   projectName?: string,
-): Promise<{ runFile: string; executorFile: string; denoJsonFile: string }> {
+  languages: SyncRegistryLang[] = [],
+): Promise<{
+  runFile: string;
+  executorFile: string;
+  gatewayFile: string;
+  languagesFile: string;
+  denoJsonFile: string;
+}> {
   await Deno.mkdir(absSyncWorkerTypescriptDir, { recursive: true });
 
   const runFile = `${absSyncWorkerTypescriptDir}/${RUN_SYNC_WORKER_FILE_NAME}`;
@@ -563,6 +597,24 @@ export async function writeSyncWorkerRunner(
     "scaffolded",
   );
 
+  const gatewayFile =
+    `${absSyncWorkerTypescriptDir}/${RUN_SYNC_GATEWAY_FILE_NAME}`;
+  await writeOwnedFile(
+    gatewayFile,
+    renderTsRunSyncGateway({
+      defaultSocketPath: DEFAULT_SYNC_EXECUTOR_SOCKET_PATH,
+    }),
+    "scaffolded",
+  );
+
+  const languagesFile =
+    `${absSyncWorkerTypescriptDir}/${SYNC_EXECUTOR_LANGUAGES_FILE_NAME}`;
+  await writeOwnedFile(
+    languagesFile,
+    renderTsSyncExecutorLanguages({ languages: [...languages].sort() }),
+    "generated",
+  );
+
   const name = projectName ??
     `sync-worker-${crypto.randomUUID().split("-")[0]}`;
   const denoJsonFile =
@@ -571,10 +623,10 @@ export async function writeSyncWorkerRunner(
     denoJsonFile,
     renderTsSyncWorkerDenoJson({ name }),
     "scaffolded",
-    ["@pgfsm/sync-worker-sdk"],
+    ["@pgfsm/sync-worker-sdk", "@pgfsm/sync-worker-gateway"],
   );
 
-  return { runFile, executorFile, denoJsonFile };
+  return { runFile, executorFile, gatewayFile, languagesFile, denoJsonFile };
 }
 
 /**

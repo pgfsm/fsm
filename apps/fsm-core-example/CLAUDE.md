@@ -90,10 +90,9 @@ event. `SPEC012_LANGUAGES` narrows the languages. CI runs it last in the
 `spec014Error/` and `spec014Child/` are SPEC-014's test machines. Each scenario
 starts a new `spec014Error` instance in `Idle`:
 
-- `FLAKY`, then `NEXT`: `spec014FlakyOnce` throws on its first attempt for each
-  message (keyed on the worker's `{ queueName, msg }` argument), then passes.
-  The worker retries `FLAKY` in place, so `NEXT` arrives in `AfterFlaky` and the
-  instance ends in `Ordered`;
+- `FLAKY`, then `NEXT`: `spec014FlakyOnce` throws on the first attempt of each
+  step (`meta.attempt` 1), then passes. The worker retries `FLAKY` in place, so
+  `NEXT` arrives in `AfterFlaky` and the instance ends in `Ordered`;
 - `BROKEN`: `spec014AlwaysThrows` always throws, so after the default 3 attempts
   the instance is in status `error`, still in `Idle`, with
   `{ kind, name, message, attempts, eventType }` saved;
@@ -112,10 +111,25 @@ SPEC-013's journey test, in the same job.
 scenarios with no in-process sync operation: the scheduler,
 `@pgfsm/sync-worker-gateway` and a `SyncExecutor` from `@pgfsm/sync-worker-sdk`
 serving the same generated spec014 registries over the gateway's Unix socket.
-The saved errors must match the in-process test's exactly. One change:
-`spec014FlakyOnce` keys on the pgmq message, which an executor doesn't get, so
-the test replaces it with a handler that throws on `meta.attempt` 1. A fourth
-step stops the executor, sends `FLAKY` and `NEXT`, and starts it again within
-the gateway's grace period: the calls wait (transport errors, not counted) and
-the instance reaches `Ordered` with no error. CI runs it after SPEC-014's
-journey test, in the same job.
+The saved errors must match the in-process test's exactly, from the same stubs:
+since #740 debug-only's implemented stubs take SPEC-018's
+`(context, event, params, meta)` (registry `signature: "spec018"`), so the
+in-process fsmlet and the executor call them alike, and `spec014FlakyOnce`
+throws on `meta.attempt` 1 in both. A fourth step stops the executor, sends
+`FLAKY` and `NEXT`, and starts it again within the gateway's grace period: the
+calls wait (transport errors, not counted) and the instance reaches `Ordered`
+with no error. CI runs it after SPEC-014's journey test, in the same job.
+
+## SPEC-018 CLI project test (#740)
+
+`spec014Error/v01/spec018-cli-journey-test.ts` checks that a project made by
+`@pgfsm/cli create --sync-lang typescript|python` runs in executor mode: from
+`spec014Error` and `spec014Child`, with debug-only's implementations in its
+stubs (TypeScript copied, Python ported), it starts the generated
+`run-sync-gateway.ts` and that language's generated executor as processes on one
+socket, then FLAKY + NEXT reach `Ordered` and START_CHILD reaches `ChildFailed`.
+Projects live under this app's `.test-fixtures/` (gitignored) and run with
+`--config` this app's `deno.json`, so `@pgfsm/*` resolve to source; that's also
+why this app maps `dotenv`, which the generated entry points import. Python runs
+with `pgfsm-sync-worker-sdk`'s uv environment (`uv run --project`); without `uv`
+that step is skipped. CI runs it after SPEC-012's journey test, in the same job.

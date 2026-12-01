@@ -8,6 +8,7 @@
     "@std/cli": "jsr:@std/cli@1",
     "@std/testing": "jsr:@std/testing@1",
     "@logtape/logtape": "jsr:@logtape/logtape@^2.2",
+    "dotenv": "npm:dotenv@^16.5.0",
     "json-diff-ts": "npm:json-diff-ts@^4.9.1",
     "pg": "npm:pg@^8.16.0",
     "@types/pg": "npm:@types/pg@^8.15.2",

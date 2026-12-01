@@ -38,7 +38,29 @@ export type SyncOperationRegistration = {
   syncOperationType: "action" | "guard" | "delay" | "input";
   syncOperationName: string;
   syncOperationLanguage: string;
-  handler: (...args: unknown[]) => unknown;
+  // any: a stub declares its own parameter types.
+  // deno-lint-ignore no-explicit-any
+  handler: (...args: any[]) => unknown;
+  // "spec018": the handler takes (context, event, params, meta), in a sync
+  // executor and in @pgfsm/sync-worker (0.8+) alike (SPEC-018, #739). Set for
+  // stubs that declare SyncOperationMeta; a stub written before that keeps
+  // the in-process arguments.
+  signature?: "spec018";
+};
+
+/**
+ * A handler's fourth argument, the same in a sync executor
+ * (@pgfsm/sync-worker-sdk) and in @pgfsm/sync-worker: no database handle and
+ * no pgmq message (SPEC-018).
+ */
+export type SyncOperationMeta = {
+  readonly fsmName: string;
+  readonly fsmVersion: string;
+  readonly instanceId: string;
+  readonly operationType: "action" | "guard" | "delay" | "input";
+  readonly operationName: string;
+  /** The SPEC-014 attempt of the step this call belongs to, from 1. */
+  readonly attempt: number;
 };
 
 export type FsmDefinitionDigest = {

@@ -100,6 +100,35 @@ it), like `fsm-compiler-ts`'s.
   processes (no `Deno.Command` in dnt's shim), so an npx-created project would
   otherwise have no `go.sum`. Tests set `PGFSM_SKIP_GO_TIDY=1` (network).
 
+## Executor mode and `--sync-lang` (SPEC-018, #740)
+
+- **`--sync-lang typescript|python`** on `create` and `add` (`SYNC_LANGS`,
+  `add.ts`) becomes `generateAll`'s `langs`: the language of a new FSM version's
+  sync logic. Unset passes `[]`, so a version keeps the language on disk (else
+  typescript); `add --force` on a Python version stays Python. A conflicting
+  `--sync-lang` for an existing version is the compiler's
+  `SyncLanguageConflictError`, exit 1 like `FsmExistsError`. Rust and Go are
+  refused (exit 2): no executor until milestone 2.
+- **The fsmlet** is the compiler's scaffolded
+  `sync-worker/typescript/run-sync-gateway.ts` (`deno task gateway`,
+  `@pgfsm/sync-worker-gateway` pinned in that `deno.json`), not a `package.json`
+  script: it reads its executor languages from the generated
+  `sync-executor-languages.generated.ts`, which every `add` refreshes, so
+  `create` needn't know them. A Python-only project still has
+  `sync-worker/typescript/` for it. `run-sync-worker.ts` (`deno task dev`,
+  in-process) stays for TypeScript-only projects.
+- **Generated README and `.env.example`** describe both modes and
+  `PGFSM_SYNC_EXECUTOR_SOCKET` (default `/tmp/pgfsm-sync-worker-gateway.sock`,
+  shared by the gateway and every executor).
+- **End to end:**
+  `apps/fsm-core-example/fsm/spec014Error/v01/spec018-cli-journey-test.ts`
+  creates a project with this CLI per language, puts debug-only's spec014 logic
+  in its stubs, and runs the generated gateway and executor as processes against
+  `DATABASE_URL` (CI's "SPEC-011 end-to-end" job). The entry points run with
+  `--config apps/fsm-core-example/deno.json` from fixtures under that app, so
+  `@pgfsm/*` come from source; a config's import map only covers files in its
+  own folder, so the fixtures must live there.
+
 ## npm build
 
 `scripts/build-npm.ts` (dnt, like `@pgfsm/compiler`) maps `@pgfsm/compiler` and
