@@ -25,14 +25,15 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2025 Niraj Kashyap <niraj.38.re@gmail.com>"
 SPDX-License-Identifier = "Apache-2.0"
 
-# The engine: fsm_core (SQL, its pgrx extension form), @pgfsm/api and the
-# Activity Gateway.
+# The engine: fsm_core (SQL, its pgrx extension form), @pgfsm/api, the
+# Activity Gateway and the sync-worker gateway (#761).
 [[annotations]]
 path = [
   "packages/database-src/**",
   "packages/database-src-extension/**",
   "packages/fsm-api-ts/**",
   "packages/fsm-async-worker-gateway-ts/**",
+  "packages/fsm-sync-worker-gateway-ts/**",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2025 Niraj Kashyap <niraj.38.re@gmail.com>"

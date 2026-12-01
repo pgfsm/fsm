@@ -35,3 +35,9 @@ export {
   executorOperations,
   type SendCall,
 } from "./executor/executor-operations.ts";
+export {
+  DEFAULT_SOURCE_URL,
+  LICENSE_SPDX,
+  type LicenseNotice,
+  licenseNotice,
+} from "./license.ts";
