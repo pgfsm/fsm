@@ -38,4 +38,10 @@ jobs:
         with:
           auto-install: true
 
+      # This runs every hook on --all-files, which for deno-lint would mean the
+      # whole repo and its lint backlog. ci.yml's "Lint (changed files)" step
+      # covers PRs instead, and the hook still runs locally on staged files
+      # (#602).
       - uses: j178/prek-action@5337cb91e0fa35a7ff31b9ca345126d8bbbcdf16 # v2.0.6
+        env:
+          SKIP: deno-lint
