@@ -181,6 +181,38 @@ jobs:
       - name: Build sdist + wheel
         run: uv build
 
+  python-sync-worker-sdk:
+    name: Python sync worker SDK (test · build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/fsm-sync-worker-sdk-python
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      # Deno (from the root .prototools) for tests/test_gateway_interop.py,
+      # which runs the executor against @pgfsm/sync-worker-gateway's real
+      # server from repository source.
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+
+      # uv (pyproject.toml + uv.lock); pgfsm-proto-codegen-sync comes from
+      # the monorepo's gen-sync/python through [tool.uv.sources]. No database.
+      - name: Test
+        run: |
+          pip install uv
+          uv run --locked pytest -q
+
+      # --no-sources: what the release builds (pypi-publish.yml).
+      - name: Build sdist + wheel
+        run: uv build --no-sources
+
   rust-async-worker-sdk:
     name: Rust async worker SDK (fmt · clippy · test · package)
     runs-on: ubuntu-latest
@@ -561,6 +593,7 @@ jobs:
       - changes
       - deno
       - python-async-worker-sdk
+      - python-sync-worker-sdk
       - rust-async-worker-sdk
       - go-async-worker-sdk
       - rust-fmt

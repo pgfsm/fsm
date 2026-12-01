@@ -1,24 +1,32 @@
 name: pypi publish
 
-# Publishes packages/fsm-async-worker-sdk-python to PyPI as
-# pgfsm-async-worker-sdk from an `async-worker-sdk-py-v<version>` tag. The
-# tag's version must match pyproject.toml's. (pgfsm-proto-codegen publishes
-# from proto-publish.yml instead, in step with its other languages.)
+# Publishes the Python SDKs to PyPI from a tag; the tag's version must match
+# the package's pyproject.toml:
 #
-# One-time setup: add a PyPI trusted publisher for pgfsm-async-worker-sdk
-# naming this workflow file and the `pypi` environment.
+# - `async-worker-sdk-py-v<version>` -> packages/fsm-async-worker-sdk-python
+#   (pgfsm-async-worker-sdk);
+# - `sync-worker-sdk-py-v<version>`  -> packages/fsm-sync-worker-sdk-python
+#   (pgfsm-sync-worker-sdk, SPEC-018).
+#
+# (pgfsm-proto-codegen and pgfsm-proto-codegen-sync publish from
+# proto-publish.yml instead, in step with their other languages.)
+#
+# One-time setup per package: a PyPI trusted publisher naming this workflow
+# file and the `pypi` environment, and the tag pattern allowed in that
+# environment's deployment rules.
 
 on:
   push:
     tags:
       - "async-worker-sdk-py-v[0-9]*"
+      - "sync-worker-sdk-py-v[0-9]*"
 
 permissions:
   contents: read
 
 jobs:
   pypi:
-    name: Publish pgfsm-async-worker-sdk to PyPI
+    name: Publish ${{ startsWith(github.ref_name, 'sync-') && 'pgfsm-sync-worker-sdk' || 'pgfsm-async-worker-sdk' }} to PyPI
     runs-on: ubuntu-latest
     # Trusted publishing (OIDC): PyPI's publisher config names this workflow
     # file and this environment — no API token secret.
@@ -27,7 +35,7 @@ jobs:
       id-token: write
     defaults:
       run:
-        working-directory: packages/fsm-async-worker-sdk-python
+        working-directory: ${{ startsWith(github.ref_name, 'sync-') && 'packages/fsm-sync-worker-sdk-python' || 'packages/fsm-async-worker-sdk-python' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -42,7 +50,7 @@ jobs:
         env:
           TAG_VERSION: ${{ github.ref_name }}
         run: |
-          want="${TAG_VERSION#async-worker-sdk-py-v}"
+          want="${TAG_VERSION#*-worker-sdk-py-v}"
           have="$(uv version --short)"
           if [[ "$want" != "$have" ]]; then
             echo "::error::tag version $want != pyproject.toml version $have"
@@ -52,8 +60,11 @@ jobs:
       - name: Test
         run: uv run --locked pytest -q
 
+      # --no-sources: build what PyPI users get, ignoring [tool.uv.sources]
+      # (the sync SDK points pgfsm-proto-codegen-sync at the monorepo's
+      # stubs for development).
       - name: Build sdist + wheel
-        run: uv build --out-dir "$GITHUB_WORKSPACE/dist"
+        run: uv build --no-sources --out-dir "$GITHUB_WORKSPACE/dist"
 
       # skip-existing so re-running a partly failed release doesn't fail
       # here on files an earlier attempt already uploaded.
