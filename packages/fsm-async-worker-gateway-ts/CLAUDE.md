@@ -161,6 +161,13 @@ Install section, which documents this. Same issue applies to
 - `cli/` — two CLI entry points (`async-operation-worker-gateway.ts`,
   `async-operation-worker-gateway-ctl.ts`)
 - `gatewayServer.ts` — sidecar + gRPC/Connect server, wired together
+- `safe-http2-handler.ts` (#756) — wraps every HTTP/2 server's Connect adapter
+  (`gatewayServer.ts`, each sidecar listener): an `:authority` that can't be a
+  URL host (grpc-core's default for a `unix:` target is the percent-encoded
+  path) becomes `localhost`, since connect-node builds a URL from it
+  synchronously and an uncaught throw there ended the process; any other
+  synchronous throw fails only that request (500). The sync-worker gateway has
+  the same file.
 - `license.ts` — the licence notice (SPEC-017): the CLI logs `AGPL-3.0-only` and
   the source URL (`PGFSM_SOURCE_URL`, default `https://github.com/pgfsm/fsm`) at
   startup, for AGPL-3.0 §13

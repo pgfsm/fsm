@@ -45,9 +45,10 @@ release builds with `--no-sources`; a `proto-sync-v*` release must come first.
   backoff, drain), copied rather than shared, but on `grpc.aio` instead of
   threads. Unix socket only, so none of its TLS/keepalive handling.
 - **`grpc.default_authority` is `localhost`.** grpc-core otherwise sends the
-  percent-encoded socket path as `:authority`, which connect-node (the gateway)
-  can't parse: it throws, and the gateway process dies. The interop test catches
-  it.
+  percent-encoded socket path as `:authority`. Before #756 that crashed the
+  gateway (connect-node built a URL from it); the gateway now replaces an
+  unusable authority, but the SDK keeps sending `localhost`, which works with
+  any server.
 - **Registration dict keys are the contract with the compiler's Python
   registries** (#739): `fsm_name`, `fsm_version`, `sync_operation_type`,
   `sync_operation_name`, `sync_operation_language`, `handler`, and

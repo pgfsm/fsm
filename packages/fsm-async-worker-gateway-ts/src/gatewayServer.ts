@@ -24,6 +24,7 @@
 // server-side either.
 
 import { connectNodeAdapter } from "@connectrpc/connect-node";
+import { safeHttp2Handler } from "./safe-http2-handler.ts";
 import type { ConnectRouter, ServiceImpl } from "@connectrpc/connect";
 import * as http2 from "node:http2";
 import { getLogger } from "@logtape/logtape";
@@ -354,7 +355,13 @@ export async function startActivityGatewayServer(
 
   cleanupUnixSocket(options.bindTarget);
 
-  const server = http2.createServer(connectNodeAdapter({ routes }));
+  const server = http2.createServer(
+    // A malformed :authority must not end the process (#756).
+    safeHttp2Handler(connectNodeAdapter({ routes }), [
+      "@pgfsm/worker",
+      "async-op-worker-gateway",
+    ]),
+  );
   const sessions = trackHttp2Sessions(server);
   await bindHttp2Server(server, options.bindTarget);
   logger.info("Activity gateway gRPC server listening on {target}", {
