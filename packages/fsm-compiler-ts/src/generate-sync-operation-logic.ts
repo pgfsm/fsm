@@ -12,10 +12,10 @@ import {
   isSyncRegistryLang,
   operationFileBaseName,
   SUPPORTED_OPERATION_LANGS,
-  type SyncRegistryLang,
   writeAggregateSyncOperationRegistry,
   writeOperationModule,
   writePythonSyncExecutor,
+  writeSyncExecutorLanguages,
   writeSyncOperationRegistry,
   writeSyncWorkerRunner,
 } from "./operation-logic-scaffold.ts";
@@ -279,6 +279,30 @@ async function writeSyncAggregateArtifacts(
   tsFiles: string[],
   projectName?: string,
 ): Promise<void> {
+  const absSyncWorkerTypescriptDir =
+    `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/typescript`;
+  const tsAggregate = await writeAggregateSyncOperationRegistry(
+    absSyncWorkerTypescriptDir,
+    false,
+    "typescript",
+  );
+  if (tsAggregate) {
+    tsFiles.push(tsAggregate);
+    logger.info("Wrote aggregate sync operation registry {file}", {
+      file: tsAggregate,
+    });
+    const { runFile, executorFile, denoJsonFile } = await writeSyncWorkerRunner(
+      absSyncWorkerTypescriptDir,
+      projectName,
+    );
+    tsFiles.push(runFile, executorFile);
+    logger.info("Wrote {executorFile}, {runFile} and {denoJsonFile}", {
+      runFile,
+      executorFile,
+      denoJsonFile,
+    });
+  }
+
   const absSyncWorkerPythonDir =
     `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/python`;
   const pyAggregate = await writeAggregateSyncOperationRegistry(
@@ -300,47 +324,15 @@ async function writeSyncAggregateArtifacts(
     });
   }
 
-  const absSyncWorkerTypescriptDir =
-    `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/typescript`;
-  const tsHasVersions = await writeAggregateSyncOperationRegistry(
-    absSyncWorkerTypescriptDir,
-    false,
-    "typescript",
-  ) !== undefined;
-  if (!tsHasVersions && !pyAggregate) return;
-  // The fsmlet (run-sync-gateway.ts) lives in the TypeScript project whatever
-  // the sync languages, so a Python-only project gets one too, with an empty
-  // TypeScript aggregate for its other entry points to import.
-  const tsAggregate = await writeAggregateSyncOperationRegistry(
-    absSyncWorkerTypescriptDir,
-    true,
-    "typescript",
-  );
-  tsFiles.push(tsAggregate!);
-  logger.info("Wrote aggregate sync operation registry {file}", {
-    file: tsAggregate,
-  });
-  const languages: SyncRegistryLang[] = [
-    ...(tsHasVersions ? ["typescript" as const] : []),
-    ...(pyAggregate ? ["python" as const] : []),
-  ];
-  const { runFile, executorFile, gatewayFile, languagesFile, denoJsonFile } =
-    await writeSyncWorkerRunner(
-      absSyncWorkerTypescriptDir,
-      projectName,
-      languages,
+  if (tsAggregate || pyAggregate) {
+    const { file, languages } = await writeSyncExecutorLanguages(
+      `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}`,
     );
-  tsFiles.push(runFile, executorFile, gatewayFile, languagesFile);
-  logger.info(
-    "Wrote {gatewayFile} (executor languages: {languages}), {executorFile}, {runFile} and {denoJsonFile}",
-    {
-      gatewayFile,
+    logger.info("Wrote {file} (executor languages: {languages})", {
+      file,
       languages: languages.join(", "),
-      executorFile,
-      runFile,
-      denoJsonFile,
-    },
-  );
+    });
+  }
 }
 
 /**

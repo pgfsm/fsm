@@ -182,10 +182,11 @@ And once per language, at `sync-worker/<lang>/`:
   `run_sync_executor.py` (with `pyproject.toml`; `uv run run_sync_executor.py`).
   It dials `$PGFSM_SYNC_EXECUTOR_SOCKET` (default
   `/tmp/pgfsm-sync-worker-gateway.sock`, the gateway's `--socket`).
-- `sync-worker/typescript/run-sync-gateway.ts` (`deno task gateway`), the fsmlet
-  for executor mode (`@pgfsm/sync-worker-gateway`), whatever the languages, with
-  `sync-executor-languages.generated.ts` listing the executor languages that
-  have FSM versions, rewritten every run.
+- `sync-worker/sync-executor-languages.json`: the executor languages that have
+  FSM versions, rewritten every run. The project's fsmlet,
+  `@pgfsm/sync-worker-gateway`, reads it
+  (`pgfsm-sync-worker-gateway --languages-file`, which `@pgfsm/cli`'s
+  `npm run sync-gateway` runs).
 - TypeScript also gets `run-sync-worker.ts`, the in-process fsmlet
   (`@pgfsm/sync-worker`), an alternative for a TypeScript-only project.
 

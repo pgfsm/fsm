@@ -20,14 +20,15 @@ npx @pgfsm/cli add ../designs/payment/machine.ts -N payment -V v01 --force   # a
 ```
 my-app/
 ├── pgfsm.config.json       # project marker: { name, toolVersion }
-├── package.json            # scripts only, pinned via npx: fsm:add, api, api:key, db:load, gateway
+├── package.json            # scripts only, pinned via npx: fsm:add, api, api:key, db:load, gateway, sync-gateway
 ├── .env.example            # DATABASE_URL for local dev; PGFSM_URL/PGFSM_API_KEY to load via the API
 ├── docker-compose.yml      # local stack: Postgres + fsm_core, the pgfsm API, the Activity Gateway
 ├── db/                     # its Postgres image: postgres:16 + pg_cron + pgmq + fsm_core's install SQL
 ├── deno.json               # maps xstate, so machine.ts files compile
 ├── fsm/<name>/<vNN>/       # compiled fsm.json (+ xstate-fsm.json)
 ├── sync-worker/
-│   ├── typescript/         # the fsmlet (deno task gateway) and TypeScript sync logic + executor
+│   ├── typescript/         # TypeScript sync logic and its executor
+│   ├── sync-executor-languages.json  # languages in use, for npm run sync-gateway
 │   └── python/             # Python sync logic + executor, once an FSM uses it
 └── async-worker/
     ├── typescript/         # actors, one runnable project per language —
@@ -54,9 +55,9 @@ An FSM version's sync logic (actions, guards, delays, input mappers) is in one
 language: `--sync-lang typescript` (the default) or `python`, chosen when it's
 first added. It keeps that language afterwards: `add --force` regenerates it in
 the same one, and asking for another is an error (add the design as a new
-version instead). The project's fsmlet, `sync-worker/typescript/`'s
-`deno task gateway` (`@pgfsm/sync-worker-gateway`), runs no sync operation
-itself; each language's executor (`deno task executor`,
+version instead). The project's fsmlet, `npm run sync-gateway`
+(`@pgfsm/sync-worker-gateway`, run through npx like the Activity Gateway), runs
+no sync operation itself; each language's executor (`deno task executor`,
 `uv run run_sync_executor.py`) dials it over a Unix socket and runs them
 (SPEC-018). The project's README lists the commands.
 

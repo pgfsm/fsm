@@ -14,7 +14,7 @@ async function versionOf(packageDir: string): Promise<string> {
   return denoJson.version;
 }
 
-Deno.test("test-apps/debug-only pins this checkout's cli, ctl and gateway", async () => {
+Deno.test("test-apps/debug-only pins this checkout's cli, ctl and gateways", async () => {
   const { scripts } = JSON.parse(
     await Deno.readTextFile(new URL("test-apps/debug-only/package.json", repo)),
   ) as { scripts: Record<string, string> };
@@ -32,5 +32,8 @@ Deno.test("test-apps/debug-only pins this checkout's cli, ctl and gateway", asyn
   assertEquals(pins(/@pgfsm\/ctl@(\S+)/g), [await versionOf("fsm-ctl-ts")]);
   assertEquals(pins(/@pgfsm\/async-worker-gateway@(\S+)/g), [
     await versionOf("fsm-async-worker-gateway-ts"),
+  ]);
+  assertEquals(pins(/@pgfsm\/sync-worker-gateway@(\S+)/g), [
+    await versionOf("fsm-sync-worker-gateway-ts"),
   ]);
 });

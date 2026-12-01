@@ -1228,7 +1228,7 @@ Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm
     assertEquals(/^sync-worker-[0-9a-f]{8}$/.test(parsed.name), true);
     assertEquals(
       parsed.description.includes("@pgfsm/compiler") &&
-        parsed.description.includes("@pgfsm/sync-worker-gateway") &&
+        parsed.description.includes("npm run sync-gateway") &&
         parsed.description.includes("@pgfsm/sync-worker"),
       true,
     );

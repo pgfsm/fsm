@@ -109,14 +109,15 @@ it), like `fsm-compiler-ts`'s.
   `--sync-lang` for an existing version is the compiler's
   `SyncLanguageConflictError`, exit 1 like `FsmExistsError`. Rust and Go are
   refused (exit 2): no executor until milestone 2.
-- **The fsmlet** is the compiler's scaffolded
-  `sync-worker/typescript/run-sync-gateway.ts` (`deno task gateway`,
-  `@pgfsm/sync-worker-gateway` pinned in that `deno.json`), not a `package.json`
-  script: it reads its executor languages from the generated
-  `sync-executor-languages.generated.ts`, which every `add` refreshes, so
-  `create` needn't know them. A Python-only project still has
-  `sync-worker/typescript/` for it. `run-sync-worker.ts` (`deno task dev`,
-  in-process) stays for TypeScript-only projects.
+- **The fsmlet** is the `sync-gateway` npm script (#762):
+  `npx -y -p
+  @pgfsm/sync-worker-gateway@<SYNC_GATEWAY_VERSION> -- pgfsm-sync-worker-gateway
+  --languages-file sync-worker/sync-executor-languages.json`,
+  pinned like `gateway` (`tool-versions.ts`, baked into the npm build). The
+  compiler rewrites that JSON file on every `add`, so the script never changes.
+  The gateway is AGPL-3.0-only (#761); running it as a tool keeps it out of the
+  project's own files, as with the Activity Gateway. `run-sync-worker.ts`
+  (`deno task dev`, in-process) stays for TypeScript-only projects.
 - **Generated README and `.env.example`** describe both modes and
   `PGFSM_SYNC_EXECUTOR_SOCKET` (default `/tmp/pgfsm-sync-worker-gateway.sock`,
   shared by the gateway and every executor).

@@ -21,6 +21,10 @@ export const API_VERSION: string = await siblingVersion("fsm-api-ts");
 export const GATEWAY_VERSION: string = await siblingVersion(
   "fsm-async-worker-gateway-ts",
 );
+/** @pgfsm/sync-worker-gateway, for the `sync-gateway` script (#762). */
+export const SYNC_GATEWAY_VERSION: string = await siblingVersion(
+  "fsm-sync-worker-gateway-ts",
+);
 
 /**
  * fsm_core, for the generated db/Dockerfile (SPEC-016): the newest

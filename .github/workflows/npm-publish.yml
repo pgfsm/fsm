@@ -37,6 +37,8 @@ on:
       - "cli-v[0-9]*"
       - "db-v[0-9]*"
       - "sync-worker-v[0-9]*"
+      - "fsm-engine-v[0-9]*"
+      - "sync-worker-gateway-v[0-9]*"
       - "async-worker-sdk-v[0-9]*"
       - "sync-worker-sdk-v[0-9]*"
       - "logging-v[0-9]*"
@@ -52,6 +54,8 @@ on:
           - cli
           - db
           - sync-worker
+          - fsm-engine
+          - sync-worker-gateway
           - async-worker-sdk
           - sync-worker-sdk
           - logging
@@ -112,6 +116,21 @@ jobs:
           - id: sync-worker
             path: packages/fsm-sync-worker-ts
             tag_prefix: sync-worker-v
+            dnt: true
+          # The instance engine @pgfsm/sync-worker and
+          # @pgfsm/sync-worker-gateway map to npm (#748, #762): publish (and
+          # approve) it before either.
+          - id: fsm-engine
+            path: packages/fsm-engine-ts
+            tag_prefix: fsm-engine-v
+            dnt: true
+          # SPEC-018's executor-mode fsmlet, AGPL-3.0-only (#761), with its
+          # `pgfsm-sync-worker-gateway` bin, which a project runs through npx
+          # (`npm run sync-gateway`, #762). Needs @pgfsm/fsm-engine and
+          # @pgfsm/proto-codegen-sync on npm first. No container image yet.
+          - id: sync-worker-gateway
+            path: packages/fsm-sync-worker-gateway-ts
+            tag_prefix: sync-worker-gateway-v
             dnt: true
           # No CLI bin — on dnt to declare @pgfsm/proto-codegen as a real npm
           # dependency (build-npm.ts maps its subpath imports) instead of
