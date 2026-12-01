@@ -1,11 +1,11 @@
 # ADR-002: FSM Worker Execution Model Evolution
 
-| Field    | Value                                                                                |
-| -------- | ------------------------------------------------------------------------------------ |
-| Status   | Current (Stage 3 is active)                                                          |
-| Date     | 2026-06-30                                                                           |
-| Deciders | Niraj                                                                                |
-| Affects  | `packages/fsm-sync-worker-ts`, `apps/fsm-core-ts-hono-deno`, `packages/database-src` |
+| Field    | Value                                                                                                                                                                                                                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status   | Current: Stage 3 dispatch; Stage 4 (user code out of process, SPEC-018) available alongside the in-process fsmlet                                                                                                                                                                  |
+| Date     | 2026-06-30; Stage 4 2026-12-01                                                                                                                                                                                                                                                     |
+| Deciders | Niraj; Niraj, Claude (Stage 4)                                                                                                                                                                                                                                                     |
+| Affects  | `packages/fsm-sync-worker-ts`, `apps/fsm-core-ts-hono-deno`, `packages/fsm-engine-ts`, `packages/fsm-sync-worker-gateway-ts`, `packages/fsm-sync-worker-sdk-ts`, `packages/fsm-sync-worker-sdk-python`, `packages/fsm-compiler-ts`, `packages/fsm-cli-ts`, `packages/database-src` |
 
 ---
 
@@ -13,8 +13,9 @@
 
 This record documents the evolution of how FSM instance workers and promise
 actor workers are executed and managed. The system progressed through three
-distinct stages, each addressing production concerns that the previous stage
-left unsolved.
+distinct stages of dispatch, each addressing production concerns that the
+previous stage left unsolved. Stage 4 (SPEC-018) keeps Stage 3's dispatch and
+changes where the user's sync operations run.
 
 The core problem: given that FSM instances are created via an HTTP API, how
 should the lifecycle of the worker that drives each FSM instance be managed — in
@@ -519,6 +520,80 @@ If it exceeds that, the PostgreSQL 18 async path is the right direction.
 
 ---
 
+## Stage 4 — User Code Out of Process (SPEC-018)
+
+> Decided in [SPEC-018](../specs/spec-018-sync-operation-executors.md) (accepted
+> in #745, implemented in #736–#744, #756, #761, #762). Dispatch is unchanged:
+> the pg_cron scheduler still routes instances to fsmlets as in Stage 3. What
+> changes is where an FSM's **sync operations** (actions, guards, delays, input
+> mappers) run.
+
+### What changed
+
+Until Stage 3, the fsmlet called the project's TypeScript handlers in its own
+process: one language, and user code sharing a process (and a pg pool) with the
+engine. Stage 4 takes user code out of the fsmlet:
+
+```
+pg_cron scheduler ──routes──▶ fsmlet (@pgfsm/sync-worker-gateway) ──Unix socket──▶ sync executor per language
+                               engine: @pgfsm/fsm-engine                             TS: @pgfsm/sync-worker-sdk
+                               1 pool + 1 LISTEN                                     Py: pgfsm-sync-worker-sdk
+                                                                                     0 pg connections
+```
+
+- **The engine is shared.** `@pgfsm/fsm-engine` runs one instance (lock, pgmq
+  loop, macrostep, transition selection, internal events, delays, invoke input,
+  SPEC-014 retries). It never looks up handlers: it calls sync operations
+  through a `SyncOperations` its fsmlet supplies.
+- **Two fsmlets, one engine.** `@pgfsm/sync-worker` (Stage 3's fsmlet, unchanged
+  API) supplies in-process handlers. `@pgfsm/sync-worker-gateway`
+  (AGPL-3.0-only, like the Activity Gateway) supplies calls to executors.
+- **Executors dial in.** Each language's executor connects to the gateway's Unix
+  socket and registers the FSM versions it serves, with their fsm.json digests
+  (the SPEC-006 check moves to registration). The gateway updates its
+  `fsm_workerlet` row with the versions currently served, so the scheduler only
+  routes those to it. One executor per FSM version; one sync language per FSM
+  version (the compiler enforces it).
+- **Pure handlers.** A sync operation gets `(context, event, params, meta)` and
+  returns a value: no database handle, no pgmq message. I/O belongs in invoked
+  actors, as in XState.
+- **Failures.** A handler error or a missed per-call deadline is a SPEC-014
+  attempt; a lost executor is a transport failure, retried without counting, and
+  its FSM versions stay served for a grace period so a restart costs nothing.
+
+### Why
+
+- **Polyglot sync logic.** Guards and actions in Python today (Rust and Go in
+  SPEC-018's milestone 2), with one engine instead of a port per language.
+- **Isolation.** A slow or crashing handler can't take the fsmlet, its pool or
+  other instances' locks down with it; deadlines bound it.
+- **Connection budget.** Executors hold no Postgres connection, so adding
+  executors (or languages) adds no connections (ADR-003's accounting).
+
+### How a project runs it
+
+`@pgfsm/cli create` writes `npm run sync-gateway` (the gateway CLI through npx,
+its executor languages read from `sync-worker/sync-executor-languages.json`) and
+an executor entry per language (`deno task executor`,
+`uv run run_sync_executor.py`). A TypeScript-only project can still run Stage
+3's in-process fsmlet (`deno task dev`); generated TS stubs take the same
+arguments in both (`signature: "spec018"`).
+
+### Trade-offs
+
+- One local IPC hop and JSON serialization per operation call.
+- Executor mode runs two or more processes per fsmlet host; the gateway serves
+  an FSM version only while its executor is registered.
+- TS handlers that used `meta.deps` must move that I/O into an actor first.
+- Two fsmlets to release; the conformance suite (#744) keeps them and the
+  executors behaving the same.
+
+Rollback: run `@pgfsm/sync-worker` (`runFsmlet`) instead of the gateway. No
+database change is involved, and in-process and executor-mode fsmlets can serve
+the same FSMs at once.
+
+---
+
 ## Decision
 
 Stage 3 is the active model. Stages 1 and 2 code was originally retained as the
@@ -528,6 +603,11 @@ debugging use. That retained code (plus the worker package's
 (#96) — the dev/debugging use case it served is now covered by running the
 dispatch path locally, and keeping two execution models live in the API process
 was no longer worth the maintenance cost.
+
+Stage 4 (SPEC-018) doesn't change that path; it adds a second kind of fsmlet,
+`@pgfsm/sync-worker-gateway`, whose sync operations run in per-language
+executors. Both fsmlets are supported: the in-process one for TypeScript-only
+projects, the gateway for any language.
 
 The production dispatch path is:
 

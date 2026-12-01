@@ -454,7 +454,7 @@ involved, and in-flight messages are redelivered as usual.
 
 ADR follow-up: on acceptance, amend ADR-002 with a "Stage 4: user code out of
 process" section, and ADR-003's connection accounting (executors: 0
-connections).
+connections). Done in #741.
 
 ## Acceptance criteria
 
