@@ -38,6 +38,7 @@ on:
       - "db-v[0-9]*"
       - "sync-worker-v[0-9]*"
       - "async-worker-sdk-v[0-9]*"
+      - "sync-worker-sdk-v[0-9]*"
       - "logging-v[0-9]*"
       - "ctl-v[0-9]*"
   workflow_dispatch:
@@ -52,6 +53,7 @@ on:
           - db
           - sync-worker
           - async-worker-sdk
+          - sync-worker-sdk
           - logging
           - ctl
           - all
@@ -117,6 +119,12 @@ jobs:
           - id: async-worker-sdk
             path: packages/fsm-async-worker-sdk-ts
             tag_prefix: async-worker-sdk-v
+            dnt: true
+          # SPEC-018 executor SDK. Same reason as async-worker-sdk: dnt maps
+          # @pgfsm/proto-codegen-sync to a real npm dependency (#737).
+          - id: sync-worker-sdk
+            path: packages/fsm-sync-worker-sdk-ts
+            tag_prefix: sync-worker-sdk-v
             dnt: true
           - id: logging
             path: packages/fsm-logging-ts

@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { orderEntryActions } from "../src/fsmlet/entry-actions.ts";
+import { orderEntryActions } from "../src/entry-actions.ts";
 
 const entry = (type: string, fsm_order: number) => ({
   type,

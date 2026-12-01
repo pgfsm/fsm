@@ -25,6 +25,19 @@ The equivalent for promise/callback-based async operations is the Activity
 Gateway (`packages/fsm-async-worker-gateway-ts/`); the deprecated v1 trio lives
 in `packages/fsm-async-worker-ts/` — see their `CLAUDE.md` files.
 
+## The engine lives in `@pgfsm/fsm-engine` (#748)
+
+Running one instance (`startFSMWorker[WithDBLock]`, `macrostepV2`, transition
+selection, internal events, delays, invoke input, SPEC-014 retries, the SPEC-006
+definition check) moved to `packages/fsm-engine-ts/`, shared with
+`@pgfsm/sync-worker-gateway`. This package keeps the fsmlet loop (`fsmlet.ts`)
+and its public API: `src/fsmlet/fsmworker.ts` and `fsmworker-helper.ts` are thin
+wrappers with the old registration-taking signatures, and
+`registration-operations.ts` turns registrations into the engine's
+`SyncOperations`, calling handlers with the arguments generated stubs take. File
+paths below under `src/fsmlet/` other than those now live in the engine's
+`src/`.
+
 ## Commands
 
 ```bash

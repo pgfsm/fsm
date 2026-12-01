@@ -3,7 +3,7 @@ import {
   delayedEventType,
   delayKey,
   resolveRaiseDelay,
-} from "../src/fsmlet/delays.ts";
+} from "../src/delays.ts";
 
 const raise = (key: string, eventType = `xstate.after.${key}.m.a`) => ({
   type: "xstate.raise",

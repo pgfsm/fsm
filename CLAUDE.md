@@ -56,7 +56,10 @@ packages/
   database-src-extension/ # Rust PostgreSQL extension (pgrx) using ltree + pgmq
   fsm-compiler-ts/        # JSON → database object compiler (TypeScript) — see CLAUDE.md
   fsm-core-db-ts/         # Raw pg client helpers (TypeScript) — see CLAUDE.md
-  fsm-sync-worker-ts/     # fsmlet worker runtime library (no bins), @pgfsm/sync-worker — see CLAUDE.md
+  fsm-engine-ts/          # Runs one FSM instance (macrostep, retries; SPEC-006 check) for both fsmlets below, @pgfsm/fsm-engine — see CLAUDE.md
+  fsm-sync-worker-ts/     # fsmlet worker runtime library (no bins), sync operations in-process, @pgfsm/sync-worker — see CLAUDE.md
+  fsm-sync-worker-gateway-ts/ # fsmlet whose sync operations run in per-language executors over a Unix socket (SPEC-018), @pgfsm/sync-worker-gateway
+  fsm-sync-worker-sdk-ts/ # TypeScript sync-operation executor for the gateway above (SPEC-018), @pgfsm/sync-worker-sdk — see CLAUDE.md
   fsm-ctl-ts/             # pgfsmctl ops CLI, an API client only (SPEC-016): fsm load|list|get, instance …, key …, scheduler status|register, config profiles (SPEC-005, SPEC-009), @pgfsm/ctl — see CLAUDE.md
   fsm-async-worker-gateway-ts/ # Activity Gateway: async-op worker-registration/dispatch CLIs (@pgfsm/async-worker-gateway) — see CLAUDE.md
   fsm-async-worker-sdk-ts/ # Async actor worker SDK (TypeScript) — connects to the Activity Gateway, @pgfsm/async-worker-sdk; not the deprecated fsm-async-worker-ts — see CLAUDE.md

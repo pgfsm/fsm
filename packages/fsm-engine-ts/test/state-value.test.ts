@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { stateValueWithoutRoot } from "../src/fsmlet/state-value.ts";
+import { stateValueWithoutRoot } from "../src/state-value.ts";
 
 Deno.test("stateValueWithoutRoot strips the default `machine` root", () => {
   assertEquals(

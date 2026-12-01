@@ -105,3 +105,17 @@ starts a new `spec014Error` instance in `Idle`:
 `spec014Error/v01/spec014-journey-test.ts` runs the scheduler and an fsmlet from
 source (no gateway: neither machine invokes an actor). CI runs it after
 SPEC-013's journey test, in the same job.
+
+## SPEC-018 end-to-end test (#737)
+
+`spec014Error/v01/spec018-executor-journey-test.ts` replays SPEC-014's three
+scenarios with no in-process sync operation: the scheduler,
+`@pgfsm/sync-worker-gateway` and a `SyncExecutor` from `@pgfsm/sync-worker-sdk`
+serving the same generated spec014 registries over the gateway's Unix socket.
+The saved errors must match the in-process test's exactly. One change:
+`spec014FlakyOnce` keys on the pgmq message, which an executor doesn't get, so
+the test replaces it with a handler that throws on `meta.attempt` 1. A fourth
+step stops the executor, sends `FLAKY` and `NEXT`, and starts it again within
+the gateway's grace period: the calls wait (transport errors, not counted) and
+the instance reaches `Ordered` with no error. CI runs it after SPEC-014's
+journey test, in the same job.

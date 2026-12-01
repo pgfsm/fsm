@@ -1,12 +1,12 @@
 import { assertEquals, assertInstanceOf, assertRejects } from "@std/assert";
-import { runStepWithRetry, sleep } from "../src/fsmlet/step-retry.ts";
+import { runStepWithRetry, sleep } from "@pgfsm/fsm-engine";
 import {
   callSyncOperation,
   maxAttemptsFor,
   retryDelayMs,
   SyncOperationError,
   validateSyncOperationRetry,
-} from "../src/fsmlet/sync-operation-error.ts";
+} from "@pgfsm/fsm-engine";
 import { runActionImplementation } from "../src/fsmlet/fsmworker-helper.ts";
 import type { SyncOperationRegistration } from "../src/fsmlet/type.ts";
 

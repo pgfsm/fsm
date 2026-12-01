@@ -134,7 +134,12 @@ jobs:
           packages/fsm-api-ts/deno.ts packages/fsm-api-ts/mod.ts packages/fsm-api-ts/src/cli/index.ts packages/fsm-api-ts/test
           packages/fsm-core-db-ts/src/index.ts packages/fsm-core-db-ts/test
           packages/fsm-ctl-ts/src/index.ts packages/fsm-ctl-ts/src/cli/pgfsmctl.ts packages/fsm-ctl-ts/test
+          packages/fsm-engine-ts/src/index.ts packages/fsm-engine-ts/test
           packages/fsm-sync-worker-ts/src/index.ts packages/fsm-sync-worker-ts/test
+          packages/fsm-sync-worker-gateway-ts/src/index.ts
+          packages/fsm-sync-worker-gateway-ts/src/cli/sync-worker-gateway.ts
+          packages/fsm-sync-worker-gateway-ts/test
+          packages/fsm-sync-worker-sdk-ts/src/index.ts packages/fsm-sync-worker-sdk-ts/test
           packages/fsm-compiler-ts/src/index.ts packages/fsm-compiler-ts/src/cli/index.ts packages/fsm-compiler-ts/test
           packages/fsm-cli-ts/src/index.ts packages/fsm-cli-ts/src/cli/pgfsm.ts packages/fsm-cli-ts/test
           packages/fsm-async-worker-gateway-ts/src/index.ts
@@ -149,7 +154,7 @@ jobs:
       # The fsm-core-db-ts and fsm-sync-worker-ts test/ dirs are included
       # because their DB tests skip themselves without DATABASE_URL.
       - name: Test (unit)
-        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-sync-worker-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test packages/fsm-api-ts/stoker-src packages/fsm-api-ts/test scripts/check-licenses.test.ts packages/database-src/scripts/prerequisites-sql.test.ts packages/database-src/scripts/upgrade-script-preamble.test.ts
+        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-engine-ts/test packages/fsm-sync-worker-ts/test packages/fsm-sync-worker-gateway-ts/test packages/fsm-sync-worker-sdk-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test packages/fsm-api-ts/stoker-src packages/fsm-api-ts/test scripts/check-licenses.test.ts packages/database-src/scripts/prerequisites-sql.test.ts packages/database-src/scripts/upgrade-script-preamble.test.ts
 
   python-async-worker-sdk:
     name: Python async worker SDK (test · build)
@@ -382,8 +387,9 @@ jobs:
       # The gateway's two DB-backed files only (its other tests run in the
       # Deno job): the capacity bound and redelivery (#396, #537), and
       # detecting a state exit by LISTEN and the sweep (#538), which also
-      # needs this direct connection to LISTEN on.
-      - name: DB-backed Deno tests (@pgfsm/db, API auth, pgfsmctl incl. API tier, gateway)
+      # needs this direct connection to LISTEN on. The sync-worker gateway's
+      # gateway.test.ts registers with the real scheduler tables (SPEC-018).
+      - name: DB-backed Deno tests (@pgfsm/db, API auth, pgfsmctl incl. API tier, gateways)
         working-directory: .
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
@@ -395,6 +401,7 @@ jobs:
           packages/fsm-async-worker-gateway-ts/test/poll_loop_capacity_db_test.ts
           packages/fsm-async-worker-gateway-ts/test/cancel_detection_db_test.ts
           packages/fsm-async-worker-gateway-ts/test/cancel_ack_log_db_test.ts
+          packages/fsm-sync-worker-gateway-ts/test/gateway.test.ts
 
   # SPEC-011's end-to-end acceptance (#536): a parent FSM's state exits while
   # its invoked child FSM or actor is running, and is re-entered while one is
@@ -454,6 +461,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: deno test --allow-all fsm/spec014Error/v01/spec014-journey-test.ts
+
+      # SPEC-018's end-to-end test (#737): the same SPEC-014 scenarios with
+      # every sync operation in a TypeScript executor, through
+      # @pgfsm/sync-worker-gateway, plus an executor restart that costs no
+      # attempt.
+      - name: SPEC-018 journey test
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all fsm/spec014Error/v01/spec018-executor-journey-test.ts
 
       # SPEC-012's end-to-end test (#545) runs test-apps/debug-only's Python,
       # Rust and Go workers as subprocesses, beside the in-process TypeScript
