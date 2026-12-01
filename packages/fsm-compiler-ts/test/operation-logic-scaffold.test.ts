@@ -18,6 +18,7 @@ import {
   writeAggregateGoRegistry,
   writeAggregateSyncOperationRegistry,
   writeOperationModule,
+  writePythonSyncExecutor,
   writeSyncOperationRegistry,
   writeSyncWorkerRunner,
   writeWorkerSdk,
@@ -41,6 +42,9 @@ const MC_RS =
 const MC_GO =
   "\n// MaxConcurrency is how many invokes of this actor one worker runs at once.\n// Above 1, the handler runs on several goroutines at once: guard shared state\n// with a sync.Mutex, atomics or channels. Delivery is at-least-once, so the\n// handler must also be idempotent: the same invoke can arrive more than once.\nconst MaxConcurrency = 1\n\n";
 
+const TS_SYNC_PREAMBLE =
+  'import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";\n\n';
+
 type Case = {
   lang: OperationLang;
   kind: OperationKind;
@@ -58,22 +62,22 @@ const cases: Case[] = [
     lang: "typescript",
     kind: "actions",
     name: "sendEmail",
-    expected:
-      "// Action: sendEmail\nexport function sendEmail(context: any, event: any) {\n  // TODO: implement\n}\n",
+    expected: TS_SYNC_PREAMBLE +
+      "// Action: sendEmail\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this action's params and read-only\n// meta. Return the new context, or undefined to keep it. Pure: no database\n// or I/O here (use an invoked actor for that).\nexport function sendEmail(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): any {\n  // TODO: implement\n}\n",
   },
   {
     lang: "typescript",
     kind: "guards",
     name: "isEligible",
-    expected:
-      "// Guard: isEligible\nexport function isEligible(context: any, event: any) {\n  // TODO: implement\n  return true;\n}\n",
+    expected: TS_SYNC_PREAMBLE +
+      "// Guard: isEligible\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this guard's params and read-only\n// meta. Return whether the transition may be taken.\nexport function isEligible(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): boolean {\n  // TODO: implement\n  return true;\n}\n",
   },
   {
     lang: "typescript",
     kind: "delays",
     name: "cooldown",
-    expected:
-      "// Delay: cooldown\nexport function delaycooldown(context: any, event: any): number {\n  // TODO: implement delay logic (return ms)\n  return 0;\n}\n",
+    expected: TS_SYNC_PREAMBLE +
+      "// Delay: cooldown\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this delay's params and read-only\n// meta. Return the delay in milliseconds.\nexport function delaycooldown(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): number {\n  // TODO: implement delay logic (return ms)\n  return 0;\n}\n",
   },
   {
     lang: "typescript",
@@ -88,21 +92,21 @@ const cases: Case[] = [
     kind: "actions",
     name: "sendEmail",
     expected:
-      "# Action: sendEmail\ndef sendEmail(context, event):\n    # TODO: implement\n    pass\n",
+      "# Action: sendEmail\n# Called by the sync executor (SPEC-018) with the instance's context, the\n# event being processed, this action's params and read-only meta\n# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return the new context, or None\n# to keep it. Pure: no database or I/O here (use an invoked actor for that).\n# `async def` works too.\ndef sendEmail(context, event, params, meta):\n    # TODO: implement\n    return None\n",
   },
   {
     lang: "python",
     kind: "guards",
     name: "isEligible",
     expected:
-      "# Guard: isEligible\ndef isEligible(context, event):\n    # TODO: implement\n    return True\n",
+      "# Guard: isEligible\n# Called by the sync executor (SPEC-018) with the instance's context, the\n# event being processed, this guard's params and read-only meta\n# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return whether the transition\n# may be taken.\ndef isEligible(context, event, params, meta):\n    # TODO: implement\n    return True\n",
   },
   {
     lang: "python",
     kind: "delays",
     name: "cooldown",
     expected:
-      "# Delay: cooldown\ndef delaycooldown(context, event):\n    # TODO: implement delay logic (return ms)\n    return 0\n",
+      "# Delay: cooldown\n# Called by the sync executor (SPEC-018) with the instance's context, the\n# event being processed, this delay's params and read-only meta\n# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return the delay in\n# milliseconds.\ndef delaycooldown(context, event, params, meta):\n    # TODO: implement delay logic (return ms)\n    return 0\n",
   },
   {
     lang: "python",
@@ -173,6 +177,35 @@ const cases: Case[] = [
       "// Actor: creditCheck\n" + MC_GO +
       'func CreditCheck(ctx context.Context, input any) (any, error) {\n\t// TODO: implement actor logic\n\t// ctx is cancelled when the gateway cancels this invoke (e.g. its FSM\n\t// state exited): pass it to anything that takes one.\n\treturn map[string]any{"input": input, "msg": "creditCheck actor invoked by go"}, nil\n}\n',
   },
+  // input stubs (SPEC-013) in every language (SPEC-018, #739)
+  {
+    lang: "typescript",
+    kind: "inputs",
+    name: "toBureau",
+    expected: TS_SYNC_PREAMBLE +
+      "// Input: toBureau\n// Builds this invoke's input when it starts (SPEC-013): it's called with the\n// instance's context and the event that entered the state, and the actor\n// receives what it returns (JSON). For an invoked child FSM, return an\n// object: it's merged over the child's declared context.\nexport function toBureau(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): unknown {\n  // TODO: return this invoke's input, built from context and event\n  return null;\n}\n",
+  },
+  {
+    lang: "python",
+    kind: "inputs",
+    name: "toBureau",
+    expected:
+      "# Input: toBureau\n# Builds this invoke's input when it starts (SPEC-013): the sync executor\n# calls it with the instance's context and the event that entered the state,\n# and the actor receives what it returns (JSON). For an invoked child FSM,\n# return a dict: it's merged over the child's declared context.\ndef toBureau(context, event, params, meta):\n    # TODO: return this invoke's input, built from context and event\n    return None\n",
+  },
+  {
+    lang: "rust",
+    kind: "inputs",
+    name: "toBureau",
+    expected:
+      "// Input: toBureau\n// Builds this invoke's input when it starts (SPEC-013), from the instance's\n// context and the event that entered the state. The Rust sync executor is\n// SPEC-018 milestone 2; until then this stub isn't run.\n#[allow(non_snake_case)]\npub fn toBureau(context: &serde_json::Value, event: &serde_json::Value) -> serde_json::Value {\n    // TODO: return this invoke's input, built from context and event\n    serde_json::Value::Null\n}\n",
+  },
+  {
+    lang: "go",
+    kind: "inputs",
+    name: "toBureau",
+    expected:
+      "// Input: toBureau\n// Builds this invoke's input when it starts (SPEC-013), from the instance's\n// context and the event that entered the state. The Go sync executor is\n// SPEC-018 milestone 2; until then this stub isn't run.\nfunc toBureau(context map[string]any, event map[string]any) any {\n\t// TODO: return this invoke's input, built from context and event\n\treturn nil\n}\n",
+  },
 ];
 
 for (const { lang, kind, name, expected } of cases) {
@@ -187,6 +220,9 @@ for (const { lang, kind, name, expected } of cases) {
   });
 }
 
+const ACTION_STUB = (name: string) =>
+  `// Action: ${name}\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this action's params and read-only\n// meta. Return the new context, or undefined to keep it. Pure: no database\n// or I/O here (use an invoked actor for that).\nexport function ${name}(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): any {\n  // TODO: implement\n}\n`;
+
 Deno.test("renderOperationModule - multiple stubs keep a blank-line separator between them, single trailing newline at the end", () => {
   const out = renderOperationModule("typescript", "actions", [
     "sendEmail",
@@ -194,9 +230,7 @@ Deno.test("renderOperationModule - multiple stubs keep a blank-line separator be
   ]);
   assertEquals(
     out,
-    "// Action: sendEmail\nexport function sendEmail(context: any, event: any) {\n  // TODO: implement\n}\n" +
-      "\n" +
-      "// Action: sendSms\nexport function sendSms(context: any, event: any) {\n  // TODO: implement\n}\n",
+    TS_SYNC_PREAMBLE + ACTION_STUB("sendEmail") + "\n" + ACTION_STUB("sendSms"),
   );
 });
 
@@ -667,7 +701,29 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
         '  syncOperationType: "action" | "guard" | "delay" | "input";\n' +
         "  syncOperationName: string;\n" +
         "  syncOperationLanguage: string;\n" +
-        "  handler: (...args: unknown[]) => unknown;\n" +
+        "  // any: a stub declares its own parameter types.\n" +
+        "  // deno-lint-ignore no-explicit-any\n" +
+        "  handler: (...args: any[]) => unknown;\n" +
+        '  // "spec018": the handler takes (context, event, params, meta), in a sync\n' +
+        "  // executor and in @pgfsm/sync-worker (0.8+) alike (SPEC-018, #739). Set for\n" +
+        "  // stubs that declare SyncOperationMeta; a stub written before that keeps\n" +
+        "  // the in-process arguments.\n" +
+        '  signature?: "spec018";\n' +
+        "};\n" +
+        "\n" +
+        "/**\n" +
+        " * A handler's fourth argument, the same in a sync executor\n" +
+        " * (@pgfsm/sync-worker-sdk) and in @pgfsm/sync-worker: no database handle and\n" +
+        " * no pgmq message (SPEC-018).\n" +
+        " */\n" +
+        "export type SyncOperationMeta = {\n" +
+        "  readonly fsmName: string;\n" +
+        "  readonly fsmVersion: string;\n" +
+        "  readonly instanceId: string;\n" +
+        '  readonly operationType: "action" | "guard" | "delay" | "input";\n' +
+        "  readonly operationName: string;\n" +
+        "  /** The SPEC-014 attempt of the step this call belongs to, from 1. */\n" +
+        "  readonly attempt: number;\n" +
         "};\n" +
         "\n" +
         "export type FsmDefinitionDigest = {\n" +
@@ -710,6 +766,181 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
         "    handler: delaymyDelay,\n" +
         "  },\n" +
         "];\n",
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("writeSyncOperationRegistry - marks signature spec018 only for stubs that take SyncOperationMeta (#739)", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    // A new stub (SPEC-018 arguments) and one kept from before #739.
+    await writeOperationModule(dir, "typescript", "guards", ["isNew"]);
+    await Deno.mkdir(`${dir}/typescript/guards/isOld`, { recursive: true });
+    await Deno.writeTextFile(
+      `${dir}/typescript/guards/isOld/isOld.ts`,
+      "export function isOld(context: any, event: any) {\n  return true;\n}\n",
+    );
+    const file = await writeSyncOperationRegistry(
+      `${dir}/typescript`,
+      "creditCheck",
+      "v01",
+      "typescript",
+      [],
+      ["isNew", "isOld"],
+      [],
+      "ab",
+    );
+    const content = await Deno.readTextFile(file);
+    assertEquals(
+      content.includes(
+        '    syncOperationName: "isNew",\n' +
+          '    syncOperationLanguage: "typescript",\n' +
+          "    handler: isNew,\n" +
+          '    signature: "spec018",\n' +
+          "  },\n",
+      ),
+      true,
+    );
+    assertEquals(
+      content.includes(
+        '    syncOperationName: "isOld",\n' +
+          '    syncOperationLanguage: "typescript",\n' +
+          "    handler: isOld,\n" +
+          "  },\n",
+      ),
+      true,
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("writeSyncOperationRegistry - python: relative imports, snake_case keys, FSM_DEFINITION (#739)", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const file = await writeSyncOperationRegistry(
+      dir,
+      "creditCheck",
+      "v01",
+      "python",
+      ["assignSSN"],
+      ["allSucceeded"],
+      ["myDelay"],
+      "ab",
+      ["toBureau"],
+    );
+    assertEquals(file, `${dir}/sync_operation_registry_generated.py`);
+    const content = await Deno.readTextFile(file);
+    for (
+      const snippet of [
+        "# AUTO-GENERATED by fsm-compiler-ts. Do not edit directly.\n",
+        "from .actions.assignSSN.assignSSN import assignSSN\n",
+        "from .guards.allSucceeded.allSucceeded import allSucceeded\n",
+        "from .delays.myDelay.myDelay import delaymyDelay\n",
+        "from .inputs.toBureau.toBureau import toBureau\n",
+        'FSM_DEFINITION = {\n    "fsm_name": "creditCheck",\n    "fsm_version": "v01",\n    "fsm_json_sha256": "ab",\n}\n',
+        '        "sync_operation_type": "delay",\n' +
+        '        "sync_operation_name": "myDelay",\n' +
+        '        "sync_operation_language": "python",\n' +
+        '        "handler": delaymyDelay,\n',
+        '        "sync_operation_type": "input",\n',
+      ]
+    ) {
+      assertEquals(content.includes(snippet), true, snippet);
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("writeAggregateSyncOperationRegistry + writePythonSyncExecutor - python aggregate, run_sync_executor.py and pyproject.toml (#739)", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const pyDir = `${dir}/python`;
+    await writeSyncOperationRegistry(
+      `${pyDir}/creditCheck/v01`,
+      "creditCheck",
+      "v01",
+      "python",
+      ["assignSSN"],
+      [],
+      [],
+      "ab",
+    );
+    const file = await writeAggregateSyncOperationRegistry(
+      pyDir,
+      false,
+      "python",
+    );
+    assertEquals(
+      file,
+      `${pyDir}/sync_operation_registry_aggregate_generated.py`,
+    );
+    const content = await Deno.readTextFile(file!);
+    assertEquals(
+      content.includes(
+        "from creditCheck.v01.sync_operation_registry_generated import (\n" +
+          "    FSM_DEFINITION as creditcheck_v01_definition,\n" +
+          "    SYNC_OPERATION_REGISTRATIONS as creditcheck_v01,\n" +
+          ")\n",
+      ),
+      true,
+    );
+    assertEquals(content.includes("    *creditcheck_v01,\n"), true);
+    assertEquals(
+      content.includes(
+        "FSM_DEFINITIONS = [\n    creditcheck_v01_definition,\n]",
+      ),
+      true,
+    );
+
+    const { runFile, pyprojectFile } = await writePythonSyncExecutor(pyDir);
+    const run = await Deno.readTextFile(runFile);
+    assertEquals(runFile, `${pyDir}/run_sync_executor.py`);
+    for (
+      const snippet of [
+        "from pgfsm.sync_worker_sdk import SyncExecutor\n",
+        "from sync_operation_registry_aggregate_generated import (\n",
+        'or "/tmp/pgfsm-sync-worker-gateway.sock"',
+        "loop.add_signal_handler(sig, executor.stop)",
+        "await executor.run()",
+      ]
+    ) {
+      assertEquals(run.includes(snippet), true, snippet);
+    }
+    const pyproject = await Deno.readTextFile(pyprojectFile);
+    assertEquals(
+      pyproject.includes('  "pgfsm-sync-worker-sdk>=0.1.0,<0.2",\n'),
+      true,
+    );
+    assertEquals(
+      pyproject.includes('name = "pgfsm-sync-executor-python"'),
+      true,
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("writeAggregateSyncOperationRegistry - python rejects an FSM folder that isn't a Python identifier", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await writeSyncOperationRegistry(
+      `${dir}/credit-check/v01`,
+      "credit-check",
+      "v01",
+      "python",
+      [],
+      [],
+      [],
+      "ab",
+    );
+    await assertRejects(
+      () => writeAggregateSyncOperationRegistry(dir, false, "python"),
+      Error,
+      "credit-check",
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -760,7 +991,7 @@ Deno.test("writeOperationModule - writes one <name>/<name>.ts stub per operation
     );
     assertEquals(
       await Deno.readTextFile(`${kindDir}/cooldown/cooldown.ts`),
-      "// Delay: cooldown\nexport function delaycooldown(context: any, event: any): number {\n  // TODO: implement delay logic (return ms)\n  return 0;\n}\n",
+      renderOperationModule("typescript", "delays", ["cooldown"]),
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -893,9 +1124,34 @@ Deno.test("writeAggregateSyncOperationRegistry - combines every <fsmName>/<fsmVe
 Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm/logging, and graceful shutdown wired up, plus a deno.json declaring every bare import, random name by default", async () => {
   const dir = await Deno.makeTempDir();
   try {
-    const { runFile, denoJsonFile } = await writeSyncWorkerRunner(dir);
+    const { runFile, executorFile, denoJsonFile } = await writeSyncWorkerRunner(
+      dir,
+    );
     assertEquals(runFile, `${dir}/run-sync-worker.ts`);
+    assertEquals(executorFile, `${dir}/run-sync-executor.ts`);
     assertEquals(denoJsonFile, `${dir}/deno.json`);
+
+    // SPEC-018 (#739): a sync executor serving the aggregate's handlers.
+    const executorContent = await Deno.readTextFile(executorFile);
+    assertEquals(
+      executorContent.startsWith(
+        "// Scaffolded by fsm-compiler-ts, yours to edit",
+      ),
+      true,
+    );
+    for (
+      const snippet of [
+        'import { SyncExecutor } from "@pgfsm/sync-worker-sdk";',
+        '} from "./sync-operation-registry-aggregate.generated.ts";',
+        'Deno.env.get("PGFSM_SYNC_EXECUTOR_SOCKET") ||\n      "/tmp/pgfsm-sync-worker-gateway.sock"',
+        'Deno.env.get("PGFSM_SYNC_EXECUTOR_ID") || "typescript"',
+        "  SYNC_OPERATION_REGISTRATIONS,\n  FSM_DEFINITIONS,\n);",
+        "executor.stop();",
+        "await executor.run();",
+      ]
+    ) {
+      assertEquals(executorContent.includes(snippet), true, snippet);
+    }
 
     const runContent = await Deno.readTextFile(runFile);
     assertEquals(
@@ -941,9 +1197,22 @@ Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm
       runContent.includes(
         "  SYNC_OPERATION_REGISTRATIONS,\n" +
           "  // Refuses to start unless the database holds exactly these fsm.json\n" +
-          "  // definitions; load them first with `pgfsmctl fsm load` (npm run db:load).\n" +
+          "  // definitions (load them first with `pgfsmctl fsm load`: npm run db:load),\n" +
+          "  // and every guard, delay and input mapper they call is implemented.\n" +
           "  FSM_DEFINITIONS,\n" +
-          "  { signal: controller.signal },\n",
+          "  {\n" +
+          "    signal: controller.signal,\n",
+      ),
+      true,
+    );
+    // SPEC-014 (#619): syncOperationRetry is shown, commented out, with its
+    // default.
+    assertEquals(
+      runContent.includes(
+        "    // syncOperationRetry: {\n" +
+          "    //   maxAttempts: 3,\n" +
+          "    //   fsms: { myFsm: { maxAttempts: 5 } }, // per FSM, all its versions\n" +
+          "    // },\n",
       ),
       true,
     );
@@ -959,15 +1228,18 @@ Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm
     assertEquals(/^sync-worker-[0-9a-f]{8}$/.test(parsed.name), true);
     assertEquals(
       parsed.description.includes("@pgfsm/compiler") &&
+        parsed.description.includes("npm run sync-gateway") &&
         parsed.description.includes("@pgfsm/sync-worker"),
       true,
     );
     // Deno warns "exports" should accompany a "name" (JSR-publish config
     // convention) -- harmless either way here, but this silences it.
-    assertEquals(parsed.exports, "./run-sync-worker.ts");
+    assertEquals(parsed.exports, "./run-sync-executor.ts");
     for (
       const [specifier, prefix] of [
-        ["@pgfsm/sync-worker", "npm:@pgfsm/sync-worker@"],
+        ["@pgfsm/sync-worker-sdk", "npm:@pgfsm/sync-worker-sdk@^0.1.0"],
+        // 0.8: calls `signature: "spec018"` handlers like an executor (#739).
+        ["@pgfsm/sync-worker", "npm:@pgfsm/sync-worker@^0.8.0"],
         ["@pgfsm/logging", "npm:@pgfsm/logging@"],
         ["@logtape/logtape", "npm:@logtape/logtape@"],
         ["dotenv", "npm:dotenv@"],
@@ -976,6 +1248,10 @@ Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm
       assertEquals(typeof parsed.imports[specifier], "string");
       assertEquals(parsed.imports[specifier].startsWith(prefix), true);
     }
+    assertEquals(
+      parsed.tasks.executor,
+      "deno run --allow-all run-sync-executor.ts",
+    );
     assertEquals(parsed.tasks.dev, "deno run --allow-all run-sync-worker.ts");
     assertEquals(
       parsed.tasks["dev:watch"],

@@ -15,9 +15,13 @@ import {
   fsmletHeartbeat,
   fsmletNotifyChannel,
   registerFsmlet,
+  requireFsmCoreVersion,
 } from "@pgfsm/db";
 import { startFSMWorkerWithDBLock } from "./fsmworker.ts";
-import { checkFsmDefinitions } from "./fsm-definition-check.ts";
+import {
+  checkFsmDefinitions,
+  validateSyncOperationRetry,
+} from "@pgfsm/fsm-engine";
 
 const logger = getLogger(["@pgfsm/fsmlet"]);
 
@@ -134,6 +138,8 @@ export async function startFsmlet(
       "startFsmlet/runFsmlet: the third argument, fsmDefinitions, is required. Import FSM_DEFINITIONS from the generated sync-operation-registry-aggregate.generated.ts and call runFsmlet(dbConfig, SYNC_OPERATION_REGISTRATIONS, FSM_DEFINITIONS, options).",
     );
   }
+  // Also before any connection (SPEC-014).
+  validateSyncOperationRetry(options?.syncOperationRetry);
 
   const activeWorkers = new Map<string, ActiveWorker>();
   logger.info(
@@ -156,10 +162,17 @@ export async function startFsmlet(
   client.release();
   const deps = { db: pool, useSupabase: false };
 
-  // Step 0: every served FSM version must be loaded, once, with the content
-  // this worker was compiled from (SPEC-006).
+  // Step 0: the database's fsm_core is one this worker supports (SPEC-016),
+  // and every served FSM version is loaded, once, with the content this
+  // worker was compiled from (SPEC-006).
   try {
-    await checkFsmDefinitions(deps, registeredFsmModules, fsmDefinitions);
+    await requireFsmCoreVersion(pool, "fsmlet");
+    await checkFsmDefinitions(
+      deps,
+      registeredFsmModules,
+      fsmDefinitions,
+      syncOperationRegistrations,
+    );
   } catch (err) {
     await pool.end();
     throw err;
@@ -235,6 +248,8 @@ export async function startFsmlet(
       fsmVersion,
       instanceSyncOperationRegistrations,
       controller.signal,
+      undefined,
+      options?.syncOperationRetry,
     )
       .then((result) => {
         if (result.status === "fail") {

@@ -49,7 +49,11 @@ export interface GenerateAllOptions extends WritePolicyOptions {
    * Only applies to the generate-fsm-json step.
    */
   showRecommendation?: boolean;
-  /** Language(s) to scaffold sync operation logic (actions/guards/delays) in. Defaults to `["typescript"]`. */
+  /**
+   * The sync language for FSM versions not generated yet: at most one (an FSM
+   * version has one sync language, SPEC-018). Empty or absent: the language
+   * already on disk, else typescript.
+   */
   langs?: OperationLang[];
   /**
    * Single-file mode: overwrite a `fsm/<fsmName>/<fsmVersion>/fsm.json`
@@ -113,7 +117,7 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
     writeRootAbsPath,
     skipDirs = [],
     showRecommendation = false,
-    langs = ["typescript"],
+    langs = [],
   } = options;
 
   let stat: Deno.FileInfo;

@@ -43,13 +43,18 @@ Flow:
 | [SPEC-004](spec-004-pgfsm-cli-create-add.md)               | `@pgfsm/cli` — npx `create` / `add` for FSM Worker Projects              | Accepted    |
 | [SPEC-005](spec-005-cli-consolidation-pgfsmctl.md)         | CLI Consolidation — `@pgfsm/ctl` (`pgfsmctl`), Library-Only Sync Worker  | Accepted    |
 | [SPEC-006](spec-006-fsm-definition-load-and-check.md)      | FSM Definition Loading as a Deploy Step, Checked at fsmlet Startup       | Accepted    |
-| [SPEC-007](spec-007-gateway-tcp-independent-scaling.md)    | Activity Gateway as an Independently Scalable Deployment                 | Accepted    |
+| [SPEC-007](spec-007-gateway-tcp-independent-scaling.md)    | Activity Gateway as an Independently Scalable Deployment                 | Implemented |
 | [SPEC-008](spec-008-async-actor-coverage-and-liveness.md)  | Async Actor Coverage and Liveness                                        | Draft       |
 | [SPEC-009](spec-009-cli-surface-and-access-model.md)       | CLI Surface and Access Model — `pgfsmctl` via URL + Role-Scoped API Keys | Accepted    |
 | [SPEC-010](spec-010-done-state-internal-event-queue.md)    | `done.state` Events Through a Per-Instance Internal Event Queue          | Accepted    |
 | [SPEC-011](spec-011-stop-invokes-on-state-exit.md)         | Stop Invokes and Child FSMs When Their State Exits                       | Implemented |
 | [SPEC-012](spec-012-cancel-inflight-actor-invoke.md)       | Cancel an In-Flight Actor Invoke in Its Worker                           | Implemented |
 | [SPEC-013](spec-013-invoke-input.md)                       | Per-Instance Input for Invoked Actors and Child FSMs                     | Implemented |
+| [SPEC-014](spec-014-sync-operation-error-policy.md)        | Error Policy for Sync Operations                                         | Accepted    |
+| [SPEC-015](spec-015-deterministic-simulation-testing.md)   | Deterministic Simulation Testing                                         | Accepted    |
+| [SPEC-016](spec-016-installation-and-distribution.md)      | Installation and Distribution                                            | Accepted    |
+| [SPEC-017](spec-017-licensing-agpl-core-apache-sdks.md)    | Licensing — AGPL-3.0-only Engine, Apache-2.0 SDKs                        | Accepted    |
+| [SPEC-018](spec-018-sync-operation-executors.md)           | Sync Operations Run in Separate Per-Language Executors                   | Accepted    |
 
 SPEC-001 (Polyglot Actor Workers for Compiled Languages via Local IPC) graduated
 directly to

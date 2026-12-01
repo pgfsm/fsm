@@ -19,6 +19,16 @@ name: npm publish
 # a partly failed release (or dispatching `all`) is safe. workflow_dispatch has
 # no tag, so it publishes whatever version deno.json has on the dispatched
 # ref, which must also be on main.
+#
+# Publishing is staged (#719): each job runs scripts/npm-stage-publish.sh,
+# which authenticates with npm trusted publishing (GitHub OIDC, no NPM_TOKEN)
+# and runs `npm stage publish`. The run goes green once the version is
+# *staged*; it isn't installable until a maintainer approves it with 2FA
+# (`npm stage approve`, or on npmjs.com). Each package's trusted publisher on
+# npmjs.com names this file, npm-publish.yml. Approve a dependency before its
+# dependents (compiler before cli). The OIDC identity can't list staged
+# versions, so re-running for a version that's staged but not yet approved
+# fails at the stage step: approve or reject the staged one instead.
 
 on:
   push:
@@ -27,7 +37,10 @@ on:
       - "cli-v[0-9]*"
       - "db-v[0-9]*"
       - "sync-worker-v[0-9]*"
+      - "fsm-engine-v[0-9]*"
+      - "sync-worker-gateway-v[0-9]*"
       - "async-worker-sdk-v[0-9]*"
+      - "sync-worker-sdk-v[0-9]*"
       - "logging-v[0-9]*"
       - "ctl-v[0-9]*"
   workflow_dispatch:
@@ -41,7 +54,10 @@ on:
           - cli
           - db
           - sync-worker
+          - fsm-engine
+          - sync-worker-gateway
           - async-worker-sdk
+          - sync-worker-sdk
           - logging
           - ctl
           - all
@@ -53,6 +69,9 @@ jobs:
   publish:
     name: publish ${{ matrix.id }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) + provenance
     strategy:
       fail-fast: false
       matrix:
@@ -98,12 +117,33 @@ jobs:
             path: packages/fsm-sync-worker-ts
             tag_prefix: sync-worker-v
             dnt: true
+          # The instance engine @pgfsm/sync-worker and
+          # @pgfsm/sync-worker-gateway map to npm (#748, #762): publish (and
+          # approve) it before either.
+          - id: fsm-engine
+            path: packages/fsm-engine-ts
+            tag_prefix: fsm-engine-v
+            dnt: true
+          # SPEC-018's executor-mode fsmlet, AGPL-3.0-only (#761), with its
+          # `pgfsm-sync-worker-gateway` bin, which a project runs through npx
+          # (`npm run sync-gateway`, #762). Needs @pgfsm/fsm-engine and
+          # @pgfsm/proto-codegen-sync on npm first. No container image yet.
+          - id: sync-worker-gateway
+            path: packages/fsm-sync-worker-gateway-ts
+            tag_prefix: sync-worker-gateway-v
+            dnt: true
           # No CLI bin — on dnt to declare @pgfsm/proto-codegen as a real npm
           # dependency (build-npm.ts maps its subpath imports) instead of
           # inlining the generated stubs (#358).
           - id: async-worker-sdk
             path: packages/fsm-async-worker-sdk-ts
             tag_prefix: async-worker-sdk-v
+            dnt: true
+          # SPEC-018 executor SDK. Same reason as async-worker-sdk: dnt maps
+          # @pgfsm/proto-codegen-sync to a real npm dependency (#737).
+          - id: sync-worker-sdk
+            path: packages/fsm-sync-worker-sdk-ts
+            tag_prefix: sync-worker-sdk-v
             dnt: true
           - id: logging
             path: packages/fsm-logging-ts
@@ -134,23 +174,19 @@ jobs:
           fi
           echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.gate.outputs.should_run == 'true'
         with:
           fetch-depth: 0 # the preflight checks the commit is on origin/main
 
       # Installs proto and runs `proto install` against the root .prototools,
-      # so the Deno version is sourced from the repo pin, not hardcoded here.
+      # so the Deno and Node (hence npm) versions come from the repo pin. No
+      # setup-node: there's no token to write into an .npmrc, since npm
+      # authenticates through OIDC.
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         if: steps.gate.outputs.should_run == 'true'
         with:
           auto-install: true
-
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
-        if: steps.gate.outputs.should_run == 'true'
-        with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
 
       # See the header: tag matches deno.json, commit is on main, and the
       # version isn't on npm yet (skip, not fail). Also picks the dist-tag: a
@@ -203,13 +239,25 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: deno pack
 
-      - name: Publish (library only)
+      # `npm stage publish` packs the current directory, so unpack the
+      # tarball and stage from there. deno pack infers package.json with no
+      # way to add fields, so `repository` (trusted publishing requires it)
+      # is set here. Same steps as proto-publish.yml's npm job.
+      - name: Stage (library only)
         if: steps.preflight.outputs.publish == 'true' && matrix.dnt != true
         working-directory: ${{ matrix.path }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ steps.preflight.outputs.dist_tag }}
-        run: npm publish ./*.tgz --access public --tag "$DIST_TAG"
+          PKG_DIR: ${{ matrix.path }}
+        run: |
+          set -euo pipefail
+          tar -xzf ./*.tgz
+          jq --arg url "git+https://github.com/$GITHUB_REPOSITORY.git" --arg dir "$PKG_DIR" \
+            '.repository = {type: "git", url: $url, directory: $dir}' \
+            package/package.json >package/package.json.tmp
+          mv package/package.json.tmp package/package.json
+          cd package
+          "$GITHUB_WORKSPACE/scripts/npm-stage-publish.sh" "$DIST_TAG"
 
       # dnt path (lib + npx-able CLI bin) — see the matrix comment above for why.
       - name: Build (dnt) — lib + CLI bin
@@ -219,10 +267,9 @@ jobs:
           VERSION: ${{ steps.preflight.outputs.version }}
         run: deno task build:npm "$VERSION" --copy-readme
 
-      - name: Publish (dnt dist)
+      - name: Stage (dnt dist)
         if: steps.preflight.outputs.publish == 'true' && matrix.dnt == true
         working-directory: ${{ matrix.path }}/dist
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ steps.preflight.outputs.dist_tag }}
-        run: npm publish --access public --tag "$DIST_TAG"
+        run: '"$GITHUB_WORKSPACE/scripts/npm-stage-publish.sh" "$DIST_TAG"'

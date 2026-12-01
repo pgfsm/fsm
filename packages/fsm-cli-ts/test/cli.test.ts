@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { copy } from "@std/fs/copy";
 import { join } from "@std/path";
+import { FSM_CORE_VERSION } from "../src/tool-versions.ts";
 
 // Drives the real CLI as a subprocess, SPEC-004's acceptance criteria as the
 // checklist. Fixtures live inside this package, not the OS temp dir: a copied
@@ -97,6 +98,9 @@ Deno.test("create lays out the project with all four async-worker languages and 
       "package.json",
       "deno.json",
       "README.md",
+      "docker-compose.yml",
+      "db/Dockerfile",
+      "db/10-fsm-core.sh",
       "fsm/creditCheck/v01/fsm.json",
       "sync-worker/typescript/run-sync-worker.ts",
       "sync-worker/typescript/creditCheck/v01/actions/assignSSN/assignSSN.ts",
@@ -117,10 +121,11 @@ Deno.test("create lays out the project with all four async-worker languages and 
   assertStringIncludes(pkg.scripts["fsm:add"], "npx -y @pgfsm/cli@");
   assertEquals(Object.keys(pkg.scripts), [
     "fsm:add",
+    "api",
+    "api:key",
     "db:load",
-    "db:pgcron",
-    "db:key",
     "gateway",
+    "sync-gateway",
   ]);
   // Sibling tools are pinned to the versions this CLI was built with.
   const versionOf = async (dir: string) =>
@@ -129,38 +134,77 @@ Deno.test("create lays out the project with all four async-worker languages and 
     pkg.scripts["db:load"],
     `npx -y @pgfsm/ctl@${await versionOf("fsm-ctl-ts")} fsm load fsm`,
   );
+  const api = `npx -y @pgfsm/api@${await versionOf("fsm-api-ts")}`;
+  assertEquals(pkg.scripts.api, `${api} --enable-admin-api`);
   assertEquals(
-    pkg.scripts["db:pgcron"],
-    `npx -y @pgfsm/ctl@${await versionOf("fsm-ctl-ts")} db cron register`,
+    pkg.scripts["api:key"],
+    `${api} key bootstrap --name local-admin`,
   );
-  assertEquals(
-    pkg.scripts["db:key"],
-    `npx -y @pgfsm/ctl@${await versionOf(
-      "fsm-ctl-ts",
-    )} db key create --name local-admin --role admin`,
-  );
-  // .env.example (SPEC-009 §7): local dev needs only the database URL; the
-  // API variables are listed but commented out.
+  // .env.example (SPEC-009 §7, SPEC-016): the database for the API and the
+  // workers, the API's URL for pgfsmctl; the key is filled in once minted.
   const envExample = await Deno.readTextFile(join(APP, ".env.example"));
   assert(/^DATABASE_URL=postgresql:/m.test(envExample), envExample);
-  for (const name of ["PGFSM_DB_URL", "PGFSM_URL", "PGFSM_API_KEY"]) {
-    assert(new RegExp(`^# ${name}=`, "m").test(envExample), name);
-  }
+  assert(/^PGFSM_URL=http:/m.test(envExample), envExample);
+  assert(/^# PGFSM_API_KEY=/m.test(envExample), envExample);
+  assert(!envExample.includes("PGFSM_DB_URL"), "pgfsmctl has no DB URL");
+  assert(/^PGFSM_GATEWAY_ADDRESS=http:/m.test(envExample), envExample);
+  // The local stack (SPEC-016, #691): Postgres built from db/, the released
+  // API and gateway images, pinned like the npm scripts.
+  const compose = await Deno.readTextFile(join(APP, "docker-compose.yml"));
+  assertStringIncludes(
+    compose,
+    `image: ghcr.io/pgfsm/api:${await versionOf("fsm-api-ts")}`,
+  );
+  assertStringIncludes(
+    compose,
+    `image: ghcr.io/pgfsm/async-worker-gateway:${await versionOf(
+      "fsm-async-worker-gateway-ts",
+    )}`,
+  );
+  assertStringIncludes(
+    compose,
+    `FSM_CORE_VERSION: "${FSM_CORE_VERSION}"`,
+  );
+  assertStringIncludes(compose, "shared_preload_libraries=pg_cron");
+  assertStringIncludes(compose, "name: my-app\n");
+  assertStringIncludes(
+    await Deno.readTextFile(join(APP, "db/Dockerfile")),
+    "fsm_core-v${FSM_CORE_VERSION}",
+  );
   assertStringIncludes(
     pkg.scripts.gateway,
     `npx -y -p @pgfsm/async-worker-gateway@${await versionOf(
       "fsm-async-worker-gateway-ts",
     )} -- async-operation-worker-gateway`,
   );
+  assertStringIncludes(
+    pkg.scripts["sync-gateway"],
+    `npx -y -p @pgfsm/sync-worker-gateway@${await versionOf(
+      "fsm-sync-worker-gateway-ts",
+    )} -- pgfsm-sync-worker-gateway`,
+  );
+  // The languages `npm run sync-gateway` accepts: this project's FSM is
+  // TypeScript.
+  assertEquals(
+    await readJson(join(APP, "sync-worker/sync-executor-languages.json")),
+    ["typescript"],
+  );
   const readme = await Deno.readTextFile(join(APP, "README.md"));
   const runStack = readme.slice(readme.indexOf("## Run the stack"));
+  const at = (cmd: string) => {
+    const i = runStack.indexOf(cmd);
+    assert(i >= 0, `README's Run the stack has no ${cmd}`);
+    return i;
+  };
   assert(
-    runStack.indexOf("npm run db:load") <
-        runStack.indexOf("npm run db:pgcron") &&
-      runStack.indexOf("npm run db:pgcron") <
-        runStack.indexOf("npm run gateway") &&
-      runStack.indexOf("npm run gateway") < runStack.indexOf("deno task dev"),
-    "README loads FSMs, registers pgcron, then starts the gateway and workers",
+    at("docker compose up") < at("npm run api:key") &&
+      at("npm run api:key") < at("npm run db:load") &&
+      at("npm run db:load") < at("deno task dev"),
+    "README starts the stack, mints a key, loads FSMs, then starts the workers",
+  );
+  assert(
+    !readme.includes("db:pgcron"),
+    "installing fsm_core registers pg_cron",
   );
 
   // Just a marker: nothing records FSM sources without sync (#390).
@@ -363,6 +407,115 @@ Deno.test("add --force after the source gains a guard creates its stub and impor
     ),
     'import { allChecksPassed } from "./guards/allChecksPassed/allChecksPassed.ts";',
   );
+});
+
+// --- One sync language per FSM version, executor mode (SPEC-018, #740) ---
+
+/** sync-worker/sync-executor-languages.json, which `npm run sync-gateway` reads. */
+const languagesOf = async (project: string) =>
+  await readJson(join(project, "sync-worker/sync-executor-languages.json"));
+
+Deno.test("create --sync-lang python writes Python sync logic and the fsmlet that accepts its executor", async () => {
+  const project = join(ROOT, "py-project");
+  const r = await pgfsm([
+    "create",
+    project,
+    join(DESIGNS, "credit.json"),
+    "-N",
+    "credit",
+    "-V",
+    "v01",
+    "--sync-lang",
+    "python",
+  ]);
+  assertEquals(r.code, 0, r.out);
+  const py = join(project, "sync-worker/python");
+  for (
+    const file of [
+      "credit/v01/sync_operation_registry_generated.py",
+      "sync_operation_registry_aggregate_generated.py",
+      "run_sync_executor.py",
+      "pyproject.toml",
+    ]
+  ) {
+    assert(await exists(join(py, file)), file);
+  }
+  assertEquals(
+    await exists(join(project, "sync-worker/typescript/credit")),
+    false,
+  );
+  // The fsmlet is a tool (#762): `npm run sync-gateway`, accepting the
+  // languages the compiler lists, here Python. No project file imports it.
+  const ts = join(project, "sync-worker/typescript");
+  assertEquals(await languagesOf(project), ["python"]);
+  assertEquals(await exists(join(ts, "run-sync-gateway.ts")), false);
+  const pkg = await readJson(join(project, "package.json"));
+  assertStringIncludes(
+    pkg.scripts["sync-gateway"],
+    "-- pgfsm-sync-worker-gateway --languages-file sync-worker/sync-executor-languages.json",
+  );
+  const readme = await Deno.readTextFile(join(project, "README.md"));
+  assertStringIncludes(readme, "npm run sync-gateway");
+  assertStringIncludes(readme, "uv run run_sync_executor.py");
+
+  // A TypeScript FSM next to it: the fsmlet now accepts both languages.
+  const added = await pgfsm(
+    ["add", join(DESIGNS, "tree")],
+    project,
+  );
+  assertEquals(added.code, 0, added.out);
+  assert(
+    await exists(join(ts, "loan/v01/sync-operation-registry.generated.ts")),
+  );
+  assertEquals(await languagesOf(project), ["python", "typescript"]);
+
+  // credit/v01 is Python: asking for TypeScript is refused, naming it.
+  const conflict = await pgfsm(
+    [
+      "add",
+      join(DESIGNS, "credit.json"),
+      "-N",
+      "credit",
+      "-V",
+      "v01",
+      "--force",
+      "--sync-lang",
+      "typescript",
+    ],
+    project,
+  );
+  assertEquals(conflict.code, 1, conflict.out);
+  assertStringIncludes(conflict.out, "credit/v01's sync logic is python");
+  // Without --sync-lang it stays Python.
+  const again = await pgfsm(
+    [
+      "add",
+      join(DESIGNS, "credit.json"),
+      "-N",
+      "credit",
+      "-V",
+      "v01",
+      "--force",
+    ],
+    project,
+  );
+  assertEquals(again.code, 0, again.out);
+  assertEquals(
+    await exists(join(project, "sync-worker/typescript/credit")),
+    false,
+  );
+});
+
+Deno.test("--sync-lang rejects a language without an executor", async () => {
+  const r = await pgfsm([
+    "create",
+    join(ROOT, "rust-project"),
+    "--sync-lang",
+    "rust",
+  ]);
+  assertEquals(r.code, 2, r.out);
+  assertStringIncludes(r.out, "SPEC-018 milestone 2");
+  assertEquals(await exists(join(ROOT, "rust-project")), false);
 });
 
 Deno.test("no command is a usage error; --help is not", async () => {

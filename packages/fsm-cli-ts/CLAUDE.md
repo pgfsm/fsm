@@ -55,18 +55,33 @@ it), like `fsm-compiler-ts`'s.
   `--force` skips the "version exists" refusal, whose job is catching a typo'd
   name/version or a clashing design.
 - **Generated `package.json` pins its tools, never depends on them.** `fsm:add`
-  pins this CLI (`toolVersion`); `db:load`/`db:pgcron`/`db:key` pin `@pgfsm/ctl`
-  and `gateway` pins `@pgfsm/async-worker-gateway` (SPEC-005), both to the
-  versions in `src/tool-versions.ts`, i.e. the sibling `deno.json` versions this
-  build was made from. The gateway is config, not a project directory: it has no
-  user code. `test/debug-only.test.ts` fails when `test-apps/debug-only`'s
-  committed `package.json` pins other versions than this checkout's
-  cli/ctl/gateway `deno.json` (#491): after a bump, `create` a scratch
-  `debug-only` with `deno task pgfsm create` and copy its `package.json` over.
-  `create` also writes `.env.example` (SPEC-009 §7: `DATABASE_URL` set for local
-  Supabase, `PGFSM_DB_URL`/`PGFSM_URL`/`PGFSM_API_KEY` commented out); the repo
+  pins this CLI (`toolVersion`); `api`/`api:key` pin `@pgfsm/api` (SPEC-016),
+  `db:load` pins `@pgfsm/ctl` and `gateway` pins `@pgfsm/async-worker-gateway`
+  (SPEC-005), all to the versions in `src/tool-versions.ts`, i.e. the sibling
+  `deno.json` versions this build was made from. The gateway is config, not a
+  project directory: it has no user code. `test/debug-only.test.ts` fails when
+  `test-apps/debug-only`'s committed `package.json` pins other versions than
+  this checkout's cli/api/ctl/gateway `deno.json` (#491): after a bump, `create`
+  a scratch `debug-only` with `deno task pgfsm create` and copy its
+  `package.json` over. `create` also writes `.env.example` (SPEC-009 §7,
+  SPEC-016: `DATABASE_URL` for the API and workers, `PGFSM_URL` for pgfsmctl,
+  `PGFSM_API_KEY` commented out until `npm run api:key` prints one); the repo
   root `.gitignore` excludes `.env*` but re-includes `.env.example`, so
   `test-apps/debug-only`'s copy is committed.
+- **The local stack (SPEC-016, #691).** `create` writes `docker-compose.yml`:
+  `db` built from the project's `db/` (`postgres:16` + PGDG pg_cron + pgmq
+  1.4.4, and `db/10-fsm-core.sh` installing fsm_core in one transaction at
+  initdb), `api` and `gateway` from `ghcr.io/pgfsm/{api,async-worker-gateway}`
+  at `API_VERSION`/`GATEWAY_VERSION`; ports on 127.0.0.1 (54322, 9999, 7443; the
+  gateway plaintext, `PGFSM_GATEWAY_ADDRESS` in `.env.example`). `db/Dockerfile`
+  takes `db/fsm_core--<FSM_CORE_VERSION>.sql` when present, else downloads it
+  from the `fsm_core-v<v>` release and checks `SHA256SUMS`. `FSM_CORE_VERSION`
+  is the newest migration in this checkout (`src/tool-versions.ts`; the npm
+  build bakes it in). `scripts/compose-e2e.ts` tests the whole flow from source
+  (images built here, `--install-sql` for the SQL): create, `up --wait`, key
+  bootstrap, `pgfsmctl config set`, `fsm load`, `instance create`,
+  `scheduler status`. CI's `compose-e2e` job runs it with SQL dumped from the
+  migrations.
 - **Dry run = sandbox.** The compiler has no plan-only mode, so `--dry-run`
   copies the project (minus `.git`, `node_modules`, `target`, `.venv`, `dist`)
   into a temp dir named like the real root (the Go module root is derived from
@@ -84,6 +99,36 @@ it), like `fsm-compiler-ts`'s.
 - **`go mod tidy` lives here too**, because the compiler's npm build can't spawn
   processes (no `Deno.Command` in dnt's shim), so an npx-created project would
   otherwise have no `go.sum`. Tests set `PGFSM_SKIP_GO_TIDY=1` (network).
+
+## Executor mode and `--sync-lang` (SPEC-018, #740)
+
+- **`--sync-lang typescript|python`** on `create` and `add` (`SYNC_LANGS`,
+  `add.ts`) becomes `generateAll`'s `langs`: the language of a new FSM version's
+  sync logic. Unset passes `[]`, so a version keeps the language on disk (else
+  typescript); `add --force` on a Python version stays Python. A conflicting
+  `--sync-lang` for an existing version is the compiler's
+  `SyncLanguageConflictError`, exit 1 like `FsmExistsError`. Rust and Go are
+  refused (exit 2): no executor until milestone 2.
+- **The fsmlet** is the `sync-gateway` npm script (#762):
+  `npx -y -p
+  @pgfsm/sync-worker-gateway@<SYNC_GATEWAY_VERSION> -- pgfsm-sync-worker-gateway
+  --languages-file sync-worker/sync-executor-languages.json`,
+  pinned like `gateway` (`tool-versions.ts`, baked into the npm build). The
+  compiler rewrites that JSON file on every `add`, so the script never changes.
+  The gateway is AGPL-3.0-only (#761); running it as a tool keeps it out of the
+  project's own files, as with the Activity Gateway. `run-sync-worker.ts`
+  (`deno task dev`, in-process) stays for TypeScript-only projects.
+- **Generated README and `.env.example`** describe both modes and
+  `PGFSM_SYNC_EXECUTOR_SOCKET` (default `/tmp/pgfsm-sync-worker-gateway.sock`,
+  shared by the gateway and every executor).
+- **End to end:**
+  `apps/fsm-core-example/fsm/spec014Error/v01/spec018-cli-journey-test.ts`
+  creates a project with this CLI per language, puts debug-only's spec014 logic
+  in its stubs, and runs the generated gateway and executor as processes against
+  `DATABASE_URL` (CI's "SPEC-011 end-to-end" job). The entry points run with
+  `--config apps/fsm-core-example/deno.json` from fixtures under that app, so
+  `@pgfsm/*` come from source; a config's import map only covers files in its
+  own folder, so the fixtures must live there.
 
 ## npm build
 

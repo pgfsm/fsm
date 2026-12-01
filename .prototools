@@ -1,6 +1,6 @@
 # Single source of truth for pinned toolchain versions. Package directories
 # inherit these via proto's upward file resolution; a package may still pin
-# its own tools (packages/database-src pins node this way).
+# its own tools.
 #
 # Rust is intentionally NOT pinned here: proto delegates Rust to rustup and
 # creates no cargo/rustc shims, so the pin lives in rust-toolchain.toml where
@@ -8,8 +8,20 @@
 #
 # CI (prek.yml, ci.yml) installs from these files via moonrepo/setup-toolchain
 # and a bare `rustup toolchain install` — never hardcode versions in workflows.
-proto = "0.55.4"
+proto = "0.63.2"
 deno = "2.9.7"
+# Node runs the Supabase CLI tooling in packages/database-src (ADR-002), the
+# npm publish/verify steps and fsm-proto-codegen's npm tooling. Pinned here,
+# not in packages/database-src, so moonrepo/setup-toolchain (which only reads
+# this root file) installs it for every workflow (#632). Keep the major in
+# step with fsm-proto-codegen's Dockerfile base image.
+node = "26.13.1"
+# npm is pinned on its own rather than taken from the Node pin's bundled copy
+# (26.13.1 bundles 11.20.0): the npm publish jobs stage through npm trusted
+# publishing (#719), and `npm stage publish` needs >= 11.15.0 while npm's
+# OIDC dist-tag handling needs >= 11.21.0. scripts/npm-stage-publish.sh fails
+# the release if the npm on PATH is older than 11.21.0.
+npm = "11.21.3"
 
 # only-prototools stops proto from detecting tools out of ecosystem files —
 # without it, proto picks up Rust from rust-toolchain.toml and "installs" it

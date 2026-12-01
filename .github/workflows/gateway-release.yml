@@ -3,8 +3,14 @@
 # ghcr.io/<owner>/async-worker-gateway, at one version, in a fixed order so
 # they can't go out of sync:
 #
-#   preflight → build image (pushed by digest, untagged) → npm publish
+#   preflight → build image (pushed by digest, untagged) → npm stage
+#             → (a maintainer approves the staged npm version with 2FA)
 #             → tag image + attest → verify
+#
+# npm releases are staged (#719): the npm job stages the version through npm
+# trusted publishing, and npm-approved waits up to 30 minutes for a maintainer
+# to approve it (`npm stage approve`, or on npmjs.com) before the image is
+# tagged. If nobody approves in time, approve later and re-run the failed jobs.
 #
 # - preflight fails before anything is published if the tag doesn't match
 #   deno.json, if a version of @pgfsm/db / @pgfsm/logging this release would
@@ -42,7 +48,7 @@ on:
         required: true
         type: string
       allow_unreleased_deps:
-        description: Release even if @pgfsm/db or @pgfsm/logging changed since their release tags (only for changes that aren't shipped, e.g. comments)
+        description: Release even if @pgfsm/db, @pgfsm/logging or @pgfsm/proto-codegen changed since their release tags (only for changes that aren't shipped, e.g. comments)
         type: boolean
         default: false
 
@@ -66,7 +72,7 @@ jobs:
       deno_version: ${{ steps.plan.outputs.deno_version }}
       image_tags: ${{ steps.plan.outputs.image_tags }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0 # every release tag: dependency tags, newest release
@@ -93,7 +99,7 @@ jobs:
           image_tags="$IMAGE:$version"
           if [[ "$version" != *-* ]]; then
             # Released (non-prerelease) versions, newest first.
-            released=$(git tag -l "$TAG_PREFIX[0-9]*" | sed "s/^$TAG_PREFIX//" | grep -v -- - | sort -rV)
+            released=$(git tag -l "${TAG_PREFIX}[0-9]*" | sed "s/^$TAG_PREFIX//" | grep -v -- - | sort -rV)
             minor=${version%.*}
             if [[ "$(grep "^${minor//./\\.}\." <<<"$released" | head -1)" == "$version" ]]; then
               image_tags="$image_tags,$IMAGE:$minor"
@@ -115,8 +121,9 @@ jobs:
             echo "image: $image_tags"
           } >>"$GITHUB_STEP_SUMMARY"
 
-      # build-npm.ts maps @pgfsm/db and @pgfsm/logging to `^<their deno.json
-      # version>`; the image compiles their source at this commit instead.
+      # build-npm.ts maps @pgfsm/db, @pgfsm/logging and @pgfsm/proto-codegen
+      # to `^<their deno.json version>`; the image compiles their source at
+      # this commit instead.
       - name: Dependencies are released, and unchanged since
         env:
           ALLOW_UNRELEASED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unreleased_deps || false }}
@@ -153,6 +160,7 @@ jobs:
           }
           check @pgfsm/db packages/fsm-core-db-ts db-v
           check @pgfsm/logging packages/fsm-logging-ts logging-v
+          check @pgfsm/proto-codegen packages/fsm-proto-codegen/gen/typescript proto-v
           exit $failed
 
   build:
@@ -171,13 +179,13 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.preflight.outputs.ref }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -206,32 +214,35 @@ jobs:
           mkdir -p "$RUNNER_TEMP/digests"
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ strategy.job-index }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 7 # long enough to re-run a failed npm/tag job
 
+  # Staged through npm trusted publishing (#719): see npm-publish.yml's
+  # header. The package's trusted publisher on npmjs.com names this file,
+  # gateway-release.yml.
   npm:
-    name: publish to npm
+    name: stage on npm
     needs: [preflight, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) + provenance
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.preflight.outputs.ref }}
 
       # Installs proto and runs `proto install` against the root .prototools,
-      # so the Deno version comes from the repo pin.
+      # so the Deno, Node and npm versions come from the repo pin. No
+      # setup-node: npm authenticates through OIDC, so there's no token for
+      # an .npmrc.
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
-
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
-        with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Already published?
         id: published
@@ -248,16 +259,47 @@ jobs:
         working-directory: ${{ env.PACKAGE_DIR }}
         run: deno task build:npm "${{ needs.preflight.outputs.version }}" --copy-readme
 
-      - name: Publish
+      - name: Stage
         if: steps.published.outputs.skip != 'true'
         working-directory: ${{ env.PACKAGE_DIR }}/dist
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --tag "${{ needs.preflight.outputs.dist_tag }}"
+          DIST_TAG: ${{ needs.preflight.outputs.dist_tag }}
+        run: '"$GITHUB_WORKSPACE/scripts/npm-stage-publish.sh" "$DIST_TAG"'
+
+  # A staged version isn't on npm until a maintainer approves it with 2FA, and
+  # the image must not be tagged before its npm package exists. Wait up to 30
+  # minutes for the approval. If it doesn't come, this job fails: approve the
+  # staged version, then re-run the failed jobs (`npm` skips, since the version
+  # is on npm by then), and the release finishes.
+  npm-approved:
+    name: wait for npm approval
+    needs: [preflight, npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Wait until the version is on npm
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            # Output, not exit status: some npm versions print nothing and
+            # exit 0 for a version that doesn't exist.
+            if [[ -n "$(npm view "$PACKAGE@$VERSION" version 2>/dev/null)" ]]; then
+              echo "$PACKAGE@$VERSION is on npm"
+              exit 0
+            fi
+            if ((attempt == 1)); then
+              echo "::notice::waiting for a maintainer to approve the staged $PACKAGE@$VERSION (npm stage list $PACKAGE, then npm stage approve <stage-id>, or on npmjs.com)"
+            fi
+            sleep 30
+          done
+          echo "::error::$PACKAGE@$VERSION wasn't approved within 30 minutes: approve the staged version, then re-run the failed jobs"
+          exit 1
 
   image:
     name: tag and attest image
-    needs: [preflight, build, npm]
+    needs: [preflight, build, npm, npm-approved]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -265,7 +307,7 @@ jobs:
       id-token: write # build provenance attestation
       attestations: write
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
@@ -273,7 +315,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -297,7 +339,7 @@ jobs:
           docker buildx imagetools create "${tag_args[@]}" \
             --annotation "index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
             --annotation "index:org.opencontainers.image.description=pgfsm Activity Gateway (async-operation worker gateway)" \
-            --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
+            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-only" \
             --annotation "index:org.opencontainers.image.version=$VERSION" \
             "${sources[@]}"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
@@ -317,11 +359,17 @@ jobs:
       contents: read
       packages: read # the package is private until made public
     steps:
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+      # Only for the root .prototools, so the published package is verified
+      # on the repo's pinned Node.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          node-version: "22"
+          ref: ${{ needs.preflight.outputs.ref }}
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

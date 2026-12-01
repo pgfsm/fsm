@@ -3,7 +3,7 @@
 import { eta } from "../eta-instance.ts";
 
 const compiled = eta.compile(
-  "// <%~ it.label %>: <%~ it.name %>\nexport function <%~ it.fnName %>(context: any, event: any) {\n  // <%~ it.todo %>\n  return true;\n}\n\n",
+  "// <%~ it.label %>: <%~ it.name %>\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this guard's params and read-only\n// meta. Return whether the transition may be taken.\nexport function <%~ it.fnName %>(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): boolean {\n  // <%~ it.todo %>\n  return true;\n}\n\n",
 );
 
 export const render: (input: unknown) => string = (input) =>

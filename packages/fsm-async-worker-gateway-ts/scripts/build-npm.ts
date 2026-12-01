@@ -34,6 +34,19 @@ const loggingDenoJson = JSON.parse(
 );
 const loggingVersionRange = `^${loggingDenoJson.version}`;
 
+// @pgfsm/proto-codegen too (#609): dnt can't inline its generated .js once it
+// has an enum (CancelReason, SPEC-012): emitting declarations for that file
+// fails with TS2883. Same mapping as fsm-async-worker-sdk-ts's build-npm.ts.
+const protoCodegenDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-proto-codegen/gen/typescript/deno.json"),
+);
+const protoCodegenVersionRange = `^${protoCodegenDenoJson.version}`;
+const protoCodegen = (subPath: string) => ({
+  name: "@pgfsm/proto-codegen",
+  version: protoCodegenVersionRange,
+  subPath,
+});
+
 await build({
   entryPoints: [
     "./src/index.ts",
@@ -69,13 +82,29 @@ await build({
     "./src/cli/version.ts": "./src/cli/version.node.ts",
     "@pgfsm/db": { name: "@pgfsm/db", version: dbVersionRange },
     "@pgfsm/logging": { name: "@pgfsm/logging", version: loggingVersionRange },
+    "@pgfsm/proto-codegen/activitygateway/v1/connect": protoCodegen(
+      "activitygateway/v1/connect",
+    ),
+    "@pgfsm/proto-codegen/sidecargateway/v1/connect": protoCodegen(
+      "sidecargateway/v1/connect",
+    ),
+    "@pgfsm/proto-codegen/sidecargateway/v1/pb": protoCodegen(
+      "sidecargateway/v1/pb",
+    ),
   },
   package: {
     name: "@pgfsm/async-worker-gateway",
     version: packageVersion,
     description:
       "Activity Gateway (async-operation-worker-gateway/-ctl) for async-operation-type FSM operations across polyglot actors",
-    license: "Apache-2.0",
+    license: "AGPL-3.0-only",
+    // Must name this repo: npm trusted publishing (OIDC) rejects a
+    // package whose repository.url doesn't match the publishing workflow's (#719).
+    repository: {
+      type: "git",
+      url: "git+https://github.com/pgfsm/fsm.git",
+      directory: "packages/fsm-async-worker-gateway-ts",
+    },
     // pg ships no types of its own; dnt only auto-installs packages that
     // are themselves import specifiers, so without this the type-check
     // pass can't resolve `import ... from "pg"` (deno.json's own
@@ -91,6 +120,7 @@ await build({
   postBuild() {
     if (Deno.args.includes("--copy-readme")) {
       Deno.copyFileSync("README.md", "dist/README.md");
+      Deno.copyFileSync("LICENSE", "dist/LICENSE");
     }
   },
 });

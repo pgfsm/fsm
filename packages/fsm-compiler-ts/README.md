@@ -109,8 +109,18 @@ want `sync-worker/` to land in before running it.
   never inferred from the file's folders (mirrors `validate-sync-operation`'s
   own single-file-mode flags).
 
-`-l`/`--lang`: comma-separated `typescript,python,rust,go` (default
-`typescript`). `-s`/`--skip-dirs`: directory mode only.
+`-l`/`--lang`: one of `typescript`, `python`, `rust`, `go`. `-s`/`--skip-dirs`:
+directory mode only.
+
+**One sync language per FSM version (SPEC-018).** A version's sync language is
+the language its sync logic was first generated in, and its operations run in
+that language's executor. `--lang` chooses the language for versions not
+generated yet (default `typescript`); a version already under
+`sync-worker/<lang>/` keeps its language, so rerunning over a folder whose
+versions use different languages refreshes each in its own. Asking a single
+`fsm.json` for a different language than the one on disk is an error, and so is
+`--lang` with two languages. To change a version's language, add the design as a
+new FSM version.
 
 **Output** — always under the reserved `sync-worker/` subfolder at the current
 working directory, nested `<lang>/<fsmName>/<fsmVersion>/` deep (folder mode
@@ -124,13 +134,24 @@ from the same working directory don't collide:
 - `sync-worker/<lang>/<fsmName>/<fsmVersion>/guards/<name>/<name>.*` — one per
   guard
 - `sync-worker/<lang>/<fsmName>/<fsmVersion>/delays/<name>/<name>.*` — one per
-  delay
-- `sync-worker/typescript/<fsmName>/<fsmVersion>/inputs/<name>/<name>.ts` — one
-  per invoke input function (`inputName`), TypeScript only: the sync worker
-  calls it with `(context, event)` when the invoke starts, and the actor (or
-  child FSM) receives what it returns. A new stub is pre-filled with the
-  function copied from `machine.ts` (via `input-mappers.json`); after that it's
-  yours, and edits to `machine.ts` don't update it.
+  named delay (a numeric `after` key is milliseconds and gets none)
+- `sync-worker/<lang>/<fsmName>/<fsmVersion>/inputs/<name>/<name>.*` — one per
+  invoke input function (`inputName`), called with the context and the event
+  that entered the state when the invoke starts; the actor (or child FSM)
+  receives what it returns. A new TypeScript stub is pre-filled with the
+  function copied from `machine.ts` (via `input-mappers.json`); other languages
+  get it as a comment to port. After that it's yours, and edits to `machine.ts`
+  don't update it.
+
+TypeScript and Python stubs take `(context, event, params, meta)` for every
+type, with `meta` =
+`{fsmName, fsmVersion, instanceId, operationType,
+operationName, attempt}`
+(snake_case in Python) and no database handle: what a sync executor passes
+(SPEC-018). TypeScript stubs written this way also run in-process under
+`@pgfsm/sync-worker` 0.8+, which the registry tells to call them the same way
+(`signature: "spec018"`). Stubs kept from before keep their old signature and
+their old in-process arguments.
 
 Two names of one kind that differ only by case are rejected, since their folders
 would collide on a case-insensitive file system. Code shared by several
@@ -139,21 +160,40 @@ compiler only reads the `<name>/<name>.*` files.
 
 Every stub has a `// TODO: implement` body.
 
-For `typescript` (the only language this is currently written for), also, at
+For `typescript` and `python` (the languages with a sync executor), also, at
 that same `<fsmName>/<fsmVersion>` level:
 
-- `sync-operation-registry.generated.ts` — imports every action/guard/delay stub
-  written for that version and combines them into one
-  `SyncOperationRegistration[]` (`fsmName`, `fsmVersion`, `syncOperationType` —
-  `"action"`/`"guard"`/`"delay"`, `syncOperationName`, `syncOperationLanguage`,
-  `handler`), so a worker can register/dispatch without importing each kind's
-  module separately.
+- `sync-operation-registry.generated.ts` /
+  `sync_operation_registry_generated.py` — imports every stub written for that
+  version into one `SYNC_OPERATION_REGISTRATIONS` list (`fsmName`, `fsmVersion`,
+  `syncOperationType`, `syncOperationName`, `syncOperationLanguage`, `handler`;
+  snake_case keys in Python), plus `FSM_DEFINITION`, the digest of the fsm.json
+  it came from.
 - `fsm.json` — a copy of that version's `fsm.json`, so this directory is
-  self-contained rather than requiring a reader to also reach back to the source
-  FSM tree for the FSM definition.
+  self-contained.
+
+And once per language, at `sync-worker/<lang>/`:
+
+- the aggregate registry (`sync-operation-registry-aggregate.generated.ts` /
+  `sync_operation_registry_aggregate_generated.py`), combining every version's
+  registrations and definitions;
+- a runnable sync executor for `@pgfsm/sync-worker-gateway`:
+  `run-sync-executor.ts` (with `deno.json`; `deno task executor`) or
+  `run_sync_executor.py` (with `pyproject.toml`; `uv run run_sync_executor.py`).
+  It dials `$PGFSM_SYNC_EXECUTOR_SOCKET` (default
+  `/tmp/pgfsm-sync-worker-gateway.sock`, the gateway's `--socket`).
+- `sync-worker/sync-executor-languages.json`: the executor languages that have
+  FSM versions, rewritten every run. The project's fsmlet,
+  `@pgfsm/sync-worker-gateway`, reads it
+  (`pgfsm-sync-worker-gateway --languages-file`, which `@pgfsm/cli`'s
+  `npm run sync-gateway` runs).
+- TypeScript also gets `run-sync-worker.ts`, the in-process fsmlet
+  (`@pgfsm/sync-worker`), an alternative for a TypeScript-only project.
+
+Rust and Go get stubs only: their executors are SPEC-018 milestone 2.
 
 ```bash
-npx @pgfsm/compiler -c generate-sync-logic -f fsm --lang typescript,python
+npx @pgfsm/compiler -c generate-sync-logic -f fsm --lang python
 npx @pgfsm/compiler -c generate-sync-logic -f fsm/creditCheck/v01/fsm.json --fsm-name creditCheck --fsm-version v01
 ```
 
@@ -279,10 +319,10 @@ By default (`--overwrite all`) every command rewrites every file it produces.
 `generate-all` and `create-async-logic`) instead keeps files that are yours once
 created, and rewrites only compiler-owned ones:
 
-| Class      | Files                                                                                                                                                                                                                              | With `generated-only`   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Generated  | `fsm.json`/`xstate-fsm.json`, every registry and aggregate registry, `actors-manifest.json`, actor barrels, `actor-registry-aggregate-generated/`, and the Go worker's `go.mod` + `main.go`                                        | Always rewritten        |
-| Scaffolded | each action/guard/delay stub, each actor stub, each Go actor's own `go.mod`, `run-sync-worker.ts`, `run-async-worker.ts`, `run_async_worker.py`, `src/main.rs`, their `deno.json`/`pyproject.toml`/`Cargo.toml`, and `.gitignore`s | Written only if missing |
+| Class      | Files                                                                                                                                                                                                                                                                                    | With `generated-only`   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Generated  | `fsm.json`/`xstate-fsm.json`, every registry and aggregate registry, `actors-manifest.json`, actor barrels, `actor-registry-aggregate-generated/`, and the Go worker's `go.mod` + `main.go`                                                                                              | Always rewritten        |
+| Scaffolded | each action/guard/delay/input stub, each actor stub, each Go actor's own `go.mod`, `run-sync-executor.ts`, `run-sync-worker.ts`, `run_sync_executor.py`, `run-async-worker.ts`, `run_async_worker.py`, `src/main.rs`, their `deno.json`/`pyproject.toml`/`Cargo.toml`, and `.gitignore`s | Written only if missing |
 
 The Go worker module is generated because its `go.mod` lists every actor module
 and must match `main.go`'s SDK pin; add a Go actor's own dependencies to that

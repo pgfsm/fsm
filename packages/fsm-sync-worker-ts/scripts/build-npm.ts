@@ -23,6 +23,13 @@ const loggingDenoJson = JSON.parse(
 );
 const loggingVersionRange = `^${loggingDenoJson.version}`;
 
+// @pgfsm/fsm-engine runs instances for this package and
+// @pgfsm/sync-worker-gateway (#748); published on its own, same treatment.
+const engineDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-engine-ts/deno.json"),
+);
+const engineVersionRange = `^${engineDenoJson.version}`;
+
 await build({
   // Library only: the fsmctl/pgcron/fsmscheduler bins moved to @pgfsm/ctl
   // as `pgfsmctl` subcommands (SPEC-005).
@@ -43,6 +50,10 @@ await build({
       subPath: "database.types",
     },
     "@pgfsm/logging": { name: "@pgfsm/logging", version: loggingVersionRange },
+    "@pgfsm/fsm-engine": {
+      name: "@pgfsm/fsm-engine",
+      version: engineVersionRange,
+    },
   },
   package: {
     name: "@pgfsm/sync-worker",
@@ -50,6 +61,13 @@ await build({
     description:
       "fsmlet worker runtime library driving FSM instances for PostgreSQL-backed state machines (ops CLIs live in @pgfsm/ctl)",
     license: "Apache-2.0",
+    // Must name this repo: npm trusted publishing (OIDC) rejects a
+    // package whose repository.url doesn't match the publishing workflow's (#719).
+    repository: {
+      type: "git",
+      url: "git+https://github.com/pgfsm/fsm.git",
+      directory: "packages/fsm-sync-worker-ts",
+    },
     // pg ships no types of its own; dnt only auto-installs packages that
     // are themselves import specifiers, so without this the type-check
     // pass can't resolve `import ... from "pg"` (deno.json's own
@@ -65,6 +83,7 @@ await build({
   postBuild() {
     if (Deno.args.includes("--copy-readme")) {
       Deno.copyFileSync("README.md", "dist/README.md");
+      Deno.copyFileSync("LICENSE", "dist/LICENSE");
     }
   },
 });

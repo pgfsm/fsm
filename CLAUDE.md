@@ -29,10 +29,9 @@ imported below. For design/architecture sessions, use the `/design-spec` skill.
 ## Language & Runtime Management
 
 This repo uses [proto](https://moonrepo.dev/docs/proto/overview) to pin language
-versions — root `.prototools` (Deno), `packages/database-src/.prototools`
-(Node), root `rust-toolchain.toml` (Rust, via rustup). Those files are the
-source of truth; CI installs from them. Never hardcode toolchain versions here
-or in workflows.
+versions — root `.prototools` (Deno, Node), root `rust-toolchain.toml` (Rust,
+via rustup). Those files are the source of truth; CI installs from them. Never
+hardcode toolchain versions here or in workflows.
 
 **Importing `pg`:** put `// @ts-types="@types/pg"` on the line above every
 `import … from "pg"` and `await import("pg")`. `pg` ships no types, and Deno
@@ -47,20 +46,25 @@ stops working.
 
 ```
 apps/
-  fsm-core-ts-hono-deno/   # Main REST API (Hono + Deno) — see CLAUDE.md
   fsm-core-example/        # Example FSM definitions (sources for test-apps/debug-only) — see CLAUDE.md
 test-apps/
   debug-only/              # @pgfsm/cli-generated worker project (sync + TS/Python/Rust/Go async), for debugging — see README.md
   e2e/                     # @pgfsm/cli-generated load project + tools/load.ts for SPEC-007's acceptance suite (#458) — see README.md
+  conformance/             # SPEC-018 conformance suite's sync logic, once in TypeScript and once in Python (#744) — see README.md
 packages/
+  fsm-api-ts/             # REST API (Hono + Deno), @pgfsm/api, bin pgfsm-api, GHCR image + k8s manifests (SPEC-016) — see CLAUDE.md
   database-src/           # PostgreSQL migrations + Supabase config — see CLAUDE.md
   database-src-extension/ # Rust PostgreSQL extension (pgrx) using ltree + pgmq
   fsm-compiler-ts/        # JSON → database object compiler (TypeScript) — see CLAUDE.md
   fsm-core-db-ts/         # Raw pg client helpers (TypeScript) — see CLAUDE.md
-  fsm-sync-worker-ts/     # fsmlet worker runtime library (no bins), @pgfsm/sync-worker — see CLAUDE.md
-  fsm-ctl-ts/             # pgfsmctl ops CLI: db cron, fsm load, instance create/resume/send/stop, config profiles, scheduler fallback (SPEC-005, SPEC-009), @pgfsm/ctl — see CLAUDE.md
+  fsm-engine-ts/          # Runs one FSM instance (macrostep, retries; SPEC-006 check) for both fsmlets below, @pgfsm/fsm-engine — see CLAUDE.md
+  fsm-sync-worker-ts/     # fsmlet worker runtime library (no bins), sync operations in-process, @pgfsm/sync-worker — see CLAUDE.md
+  fsm-sync-worker-gateway-ts/ # fsmlet whose sync operations run in per-language executors over a Unix socket (SPEC-018), @pgfsm/sync-worker-gateway, bin pgfsm-sync-worker-gateway (a project's npm run sync-gateway), AGPL-3.0-only — see README.md
+  fsm-sync-worker-sdk-ts/ # TypeScript sync-operation executor for the gateway above (SPEC-018), @pgfsm/sync-worker-sdk — see CLAUDE.md
+  fsm-ctl-ts/             # pgfsmctl ops CLI, an API client only (SPEC-016): fsm load|list|get, instance …, key …, scheduler status|register, config profiles (SPEC-005, SPEC-009), @pgfsm/ctl — see CLAUDE.md
   fsm-async-worker-gateway-ts/ # Activity Gateway: async-op worker-registration/dispatch CLIs (@pgfsm/async-worker-gateway) — see CLAUDE.md
   fsm-async-worker-sdk-ts/ # Async actor worker SDK (TypeScript) — connects to the Activity Gateway, @pgfsm/async-worker-sdk; not the deprecated fsm-async-worker-ts — see CLAUDE.md
+  fsm-sync-worker-sdk-python/ # Sync executor SDK (Python, uv) — PyPI pgfsm-sync-worker-sdk, imports pgfsm.sync_worker_sdk; runs Python sync operations for @pgfsm/sync-worker-gateway (SPEC-018) — see CLAUDE.md
   fsm-async-worker-sdk-python/ # Async actor worker SDK (Python, uv) — PyPI pgfsm-async-worker-sdk, imports pgfsm.async_worker_sdk — see CLAUDE.md
   fsm-async-worker-sdk-rust/ # Async actor worker SDK (Rust) — crates.io pgfsm-async-worker-sdk, `use pgfsm_async_worker_sdk` — see CLAUDE.md
   fsm-async-worker-sdk-go/ # Async actor worker SDK (Go) — module github.com/pgfsm/fsm/packages/fsm-async-worker-sdk-go, package asyncworkersdk — see CLAUDE.md
@@ -73,6 +77,19 @@ packages/
 Each linked subdirectory has its own `CLAUDE.md` with commands, file structure,
 dependencies, and naming conventions scoped to that area — consult it when
 working there instead of duplicating detail here.
+
+## Licensing (SPEC-017)
+
+The engine (`packages/database-src`, `packages/database-src-extension`,
+`packages/fsm-api-ts`, `packages/fsm-async-worker-gateway-ts`,
+`packages/fsm-sync-worker-gateway-ts`) is AGPL-3.0-only; everything else is
+Apache-2.0, including fsm_core's contract files
+(`database-src/fsm.machine.schema.*.json`, `xstate.machine.schema.json`,
+`generated/`). `REUSE.toml` is the source of truth. `scripts/check-licenses.ts`
+(CI + prek) fails when a manifest, `build-npm.ts` or `LICENSE` file disagrees
+with it, or when shipped Apache-2.0 code (`src/`, `gen/`) imports AGPL-3.0-only
+code. A new package needs a `LICENSE` file and a matching `license` field;
+Apache-2.0 code must never depend on the engine.
 
 ## Schema Change Propagation
 
@@ -88,7 +105,11 @@ whenever a session touches `fsm.machine.schema.v3.json` or a SQL file under
 
 ## Releasing
 
-Each package's README has its own release steps (bump → PR → tag). When
-releasing several packages together, push **at most three tags per `git push`**:
-GitHub skips `push` events entirely when more than three tags arrive at once, so
-the publish workflows silently never run (#400).
+Each package's README has its own release steps (bump → PR → tag). npm releases
+are **staged** (#719): CI authenticates through npm trusted publishing (no
+`NPM_TOKEN`) and runs `npm stage publish`, and a maintainer approves each staged
+version with 2FA before it's installable — see
+[`docs/tooling.md`](docs/tooling.md#npm-releases-trusted-publishing--staged-approval-719).
+When releasing several packages together, push **at most three tags per
+`git push`**: GitHub skips `push` events entirely when more than three tags
+arrive at once, so the publish workflows silently never run (#400).

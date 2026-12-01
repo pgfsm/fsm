@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="./CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only%20engine%20%7C%20Apache--2.0-blue.svg" alt="License: AGPL-3.0-only engine, Apache-2.0 SDKs"></a>
 </p>
 
 > This is the **quick-start guide for using the published `@pgfsm/*` packages**
@@ -271,36 +271,17 @@ entry, filters/scores active `fsmlet`s, assigns the winner, and notifies it —
 until the queue is empty or no `fsmlet` has capacity.
 
 The scheduler is a **`pg_cron` job** inside PostgreSQL (SPEC-003), so there's no
-process to deploy. Register it once per database, after migrations apply (a
-generated project runs this as `npm run db:pgcron`):
+process to deploy. Installing fsm_core registers it (SPEC-016: pg_cron is
+required). Check or re-register it through the API with an admin key:
 
 ```bash
-npx @pgfsm/ctl db cron register
-  # -d <db-url>    # overrides DATABASE_URL
-  # -s <schedule>  # pg_cron schedule expression (default "5 seconds")
-npx @pgfsm/ctl db cron status    # check it; exits 5 if not registered
+npx @pgfsm/ctl scheduler status                        # exits 5 if not registered
+npx @pgfsm/ctl scheduler register --schedule '10 seconds'  # default "5 seconds"
 ```
-
-`register` is idempotent — re-run it to change the schedule. It calls
-PostgreSQL's `cron.schedule()` and exits. In Kubernetes it's a Job or init
-container.
 
 `@pgfsm/async-worker-gateway` (the async-operation worker) has **no scheduler**
 — it polls Postgres directly on its own interval instead (see
 [section 3](#3-start-the-workers)).
-
-### Fallback: a standing scheduler process
-
-The pre-`pg_cron` scheduler process is still available as a fallback safety net
-(kube-scheduler equivalent, run once per cluster on the control plane, never on
-a worker node). Running it alongside the `pg_cron` job is safe, just redundant:
-
-```bash
-npx @pgfsm/ctl scheduler run
-  # -d <db-url>             # overrides DATABASE_URL
-  # -p <poll-interval-ms>   # poll interval (default 30000)
-  # -s <stale-threshold-s>  # seconds before a fsmlet is considered dead (default 30)
-```
 
 ---
 
@@ -362,3 +343,27 @@ See [the ctl package's README](./packages/fsm-ctl-ts/README.md) (`pgfsmctl`) and
   [`adr-003-fsm-async-operation-polyglot-actor-execution-model.md`](./docs/adr/adr-003-fsm-async-operation-polyglot-actor-execution-model.md)
 - Developing or debugging this framework itself, in this repo —
   [`DEVELOPER.md`](./DEVELOPER.md)
+
+---
+
+## License
+
+pgfsm is licensed per component (SPEC-017):
+
+| Component                                                                                    | Licence                                       |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| The engine: fsm_core, `@pgfsm/api`, the Activity Gateway                                     | [AGPL-3.0-only](./LICENSES/AGPL-3.0-only.txt) |
+| Everything else: worker SDKs, `@pgfsm/sync-worker`, `@pgfsm/db`, CLIs, proto stubs, examples | [Apache-2.0](./LICENSES/Apache-2.0.txt)       |
+
+fsm_core's contract files (the FSM JSON schemas and `generated/`) are
+Apache-2.0, so code built on them stays Apache-2.0. Running the unmodified
+engine, including as a hosted service, needs nothing beyond the AGPL; if you
+modify the engine and offer it over a network, you must offer your users its
+source. [LICENSE](./LICENSE) and `REUSE.toml` give the exact mapping.
+
+- **Commercial licence** for the engine, for organisations that can't accept the
+  AGPL: [COMMERCIAL.md](./COMMERCIAL.md)
+- **Trademarks** ("pgfsm", "fsm_core"): [TRADEMARKS.md](./TRADEMARKS.md)
+- **Contributing:** contributions are licensed under the licence of the path
+  they change, under the [CLA](./CLA.md); see
+  [CONTRIBUTING.md](./CONTRIBUTING.md)

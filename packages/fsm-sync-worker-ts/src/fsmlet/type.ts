@@ -2,20 +2,8 @@
 import type { Pool } from "pg";
 // @ts-types="@types/pg"
 import type { PoolConfig } from "pg";
-import type { Database, Json } from "@pgfsm/db/database.types";
 import type { FsmModule } from "@pgfsm/db";
-
-/**
- * The PG-generated Args shape for `fsm_core.archive_event_from_fsm_type_worker_v2`
- * — the function `MacrostepV2Result` is ultimately built to feed (see
- * `fsmworker.ts`'s call to `archiveEventFromFsmTypeWorker`). Mirrors the
- * file-private `ArchiveWorkerArgs` alias in
- * `fsm-core-db-ts/src/35_fsm_sync_operation_worker_v1/fsmctl.ts`.
- */
-type ArchiveWorkerArgs =
-  Database["fsm_core"]["Functions"]["archive_event_from_fsm_type_worker_v2"][
-    "Args"
-  ];
+import type { SyncOperationRetryOptions } from "@pgfsm/fsm-engine";
 
 // Used in: fsmlet.ts, index.ts (direct import)
 export type DbConfig = PoolConfig & { connectionString: string };
@@ -61,6 +49,14 @@ export type FsmletOptions = {
    * scheduler recognises restarts as the same node.
    */
   fsmletId?: string;
+  /**
+   * How many times a step whose guard, action, delay function or input
+   * mapper throws is attempted before the instance is set to status error
+   * (SPEC-014). `maxAttempts` (default 3) applies to every FSM this fsmlet
+   * serves; `fsms` overrides it per FSM name, for all its versions. Each must
+   * be an integer ≥ 1; 1 is XState's behaviour (the first throw is an error).
+   */
+  syncOperationRetry?: SyncOperationRetryOptions;
 };
 
 // Used in: fsmlet.ts, index.ts (direct import)
@@ -99,57 +95,27 @@ export type SyncOperationRegistration = {
   syncOperationName: string;
   syncOperationLanguage: string;
   handler: (...args: unknown[]) => unknown;
+  /**
+   * The arguments `handler` takes. Absent: the in-process ones it has always
+   * taken (see `registration-operations.ts`). `"spec018"`: the sync
+   * executor's `(context, event, params, meta)` for every type, with `meta`
+   * a {@linkcode SyncOperationMeta} (SPEC-018, #739), so one stub runs both
+   * here and in a sync executor. Stubs generated since #739 declare it.
+   */
+  signature?: "spec018";
 };
 
 /**
- * Used in: fsmworker-helper.ts (macrostepV2 return type). Field names/types
- * for the fields `fsmworker.ts` actually forwards into
- * `archiveEventFromFsmTypeWorker` are tied to `ArchiveWorkerArgs` (so a rename
- * on the PG side follows automatically here) and renamed to match the PG
- * parameter names exactly — they used to diverge (e.g. `remove_*` /
- * `new_*` / bare `total_*` here vs. the PG function's `to_be_removed_*` /
- * `to_be_added_*` / `input_total_*`).
- *
- * `raised_events` and `fsm_instance_data_save_fsm_error` (the error of an
- * unhandled `xstate.error.actor.*` event, or null) are forwarded too (#519,
- * #520). `fsm_instance_data_save_fsm_output`, `exit_actions`,
- * `transition_actions`, and `entry_actions` are computed by
- * `macrostepV2` but not part of `ArchiveWorkerArgs` — `fsmworker.ts` doesn't
- * forward them to any archive call today. Kept hand-written (schema has no
- * equivalent to derive from) rather than dropped, since nothing here confirms
- * they're dead vs. awaiting a future archive-fn version.
+ * The fourth argument of a `signature: "spec018"` handler: the same as
+ * `@pgfsm/sync-worker-sdk`'s `SyncOperationMeta`. No database handle and no
+ * pgmq message, so the handler behaves the same in a sync executor.
  */
-export type MacrostepV2Result = {
-  remove_from_current_fsm_instance_queue_id:
-    ArchiveWorkerArgs["remove_from_current_fsm_instance_queue_id"];
-  remove_current_queue_msg_id:
-    | ArchiveWorkerArgs["remove_current_queue_msg_id"]
-    | null;
-  to_be_removed_schedule_queue_msg_ids:
-    ArchiveWorkerArgs["to_be_removed_schedule_queue_msg_ids"];
-  to_be_removed_async_operation_queue_msg_ids:
-    ArchiveWorkerArgs["to_be_removed_async_operation_queue_msg_ids"];
-  to_be_added_schedule_queue_data:
-    ArchiveWorkerArgs["to_be_added_schedule_queue_data"];
-  to_be_added_async_operation_queue_data:
-    ArchiveWorkerArgs["to_be_added_async_operation_queue_data"];
-  input_total_schedule_queue_data:
-    ArchiveWorkerArgs["input_total_schedule_queue_data"];
-  input_total_async_operation_queue_data:
-    ArchiveWorkerArgs["input_total_async_operation_queue_data"];
-  fsm_instance_data_save_fsm_status:
-    ArchiveWorkerArgs["fsm_instance_data_save_fsm_status"];
-  fsm_instance_data_save_fsm_state:
-    ArchiveWorkerArgs["fsm_instance_data_save_fsm_state"];
-  fsm_instance_data_save_fsm_context:
-    ArchiveWorkerArgs["fsm_instance_data_save_fsm_context"];
-  fsm_instance_data_save_fsm_xstate_state:
-    ArchiveWorkerArgs["fsm_instance_data_save_fsm_xstate_state"];
-  /** microstep_v2's done.state events, for the archive's internal queue (#519). */
-  raised_events: Json[];
-  fsm_instance_data_save_fsm_error: Json;
-  fsm_instance_data_save_fsm_output: Json;
-  exit_actions: Json[];
-  transition_actions: Json[];
-  entry_actions: Json[];
+export type SyncOperationMeta = {
+  readonly fsmName: string;
+  readonly fsmVersion: string;
+  readonly instanceId: string;
+  readonly operationType: "action" | "guard" | "delay" | "input";
+  readonly operationName: string;
+  /** The SPEC-014 attempt of the step this call belongs to, from 1. */
+  readonly attempt: number;
 };

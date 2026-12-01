@@ -4,10 +4,11 @@ import dotenv from "dotenv";
 import { Pool } from "pg";
 import { getLogger } from "@logtape/logtape";
 import { CATEGORY, configureLogging, isTerminal } from "@pgfsm/logging";
-import type { DBDeps } from "@pgfsm/db";
+import { type DBDeps, requireFsmCoreVersion } from "@pgfsm/db";
 import { type SidecarListener, startActivityGatewayServer } from "../index.ts";
 import { CLI_INVOCATION } from "./gateway-invocation.ts";
 import { PACKAGE_VERSION } from "./version.ts";
+import { licenseNotice } from "../license.ts";
 
 dotenv.config({ path: ".env" });
 
@@ -134,6 +135,11 @@ DESCRIPTION
   still exceed it (more likely on the non-"internalAsyncOperation" path) and will fail
   this step (registration itself still succeeds; only the queue-ensure call
   fails, logged as an error).
+
+LICENCE
+  The Activity Gateway is AGPL-3.0-only. It logs its licence and where its
+  source is at startup: https://github.com/pgfsm/fsm, or PGFSM_SOURCE_URL when
+  you run a modified gateway (AGPL-3.0 section 13).
 `);
 }
 
@@ -279,6 +285,14 @@ if (needsDb) {
   }
   dbPool = new Pool({ connectionString: resolvedDbUrl });
   const deps: DBDeps = { db: dbPool, useSupabase: false };
+  // The database's fsm_core must be one this gateway supports (SPEC-016).
+  try {
+    await requireFsmCoreVersion(dbPool, "async-worker-gateway");
+  } catch (err) {
+    logger.error("{error}", { error: (err as Error).message });
+    await dbPool.end();
+    Deno.exit(1);
+  }
 
   if (pollLoopEnabled) {
     const pollIntervalArg = args["poll-interval-ms"];
@@ -329,6 +343,16 @@ const onSignal = () => {
 
 Deno.addSignalListener("SIGINT", onSignal);
 Deno.addSignalListener("SIGTERM", onSignal);
+
+const notice = licenseNotice(Deno.env.get("PGFSM_SOURCE_URL"));
+logger.info(
+  "@pgfsm/async-worker-gateway {version}: licence {license}, source {source}",
+  {
+    version: PACKAGE_VERSION,
+    license: notice.license,
+    source: notice.source,
+  },
+);
 
 try {
   logger.info(

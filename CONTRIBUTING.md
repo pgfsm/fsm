@@ -28,15 +28,21 @@ automatically.
 
 Key runtimes:
 
-- **Deno 2.8.1** — API server and compiler
-- **Node 22.16.0** — `packages/database-src` only
-- **Rust 1.95.0** — `packages/database-src-extension` only
+- **Deno 2.9.7** — API server and compiler
+- **Node 26.13.1** — Supabase CLI tooling (`packages/database-src`), npm
+  publishing, and `packages/fsm-proto-codegen`
+- **npm 11.21.3** — pinned separately from Node's bundled npm: CI stages npm
+  releases through trusted publishing, which needs >= 11.21.0 (#719)
+- **Rust 1.99.1** — `packages/database-src-extension` only
 
 ### Pre-commit hooks
 
 We use [prek](https://github.com/j178/prek) (`prek.toml`) to run fast local
-checks on commit: **gitleaks** (secret scan), **deno fmt**, and **cargo fmt**.
-Install once with `prek install`.
+checks on commit: **gitleaks** (secret scan), **deno fmt**, **cargo fmt**, and
+**actionlint** on `.github/workflows/` changes. Install once with
+`prek install`. prek builds actionlint with Go on first use. It runs shellcheck
+on `run:` scripts only when `shellcheck` is on your `PATH`; CI's prek job always
+has it.
 
 The hooks assume the pinned toolchain is on your `PATH` (which `proto` handles
 in your shell). **If your GUI git client reports `deno`/`cargo` not found on
@@ -72,8 +78,8 @@ clean up worktrees manually.
 
 ```bash
 # API server (port 9999)
-cd apps/fsm-core-ts-hono-deno
-deno run --allow-all --env-file=.env --watch main.ts
+cd packages/fsm-api-ts
+deno task start
 
 # Local database
 cd packages/database-src
@@ -179,4 +185,15 @@ block a merge.
 ## License
 
 By contributing, you agree that your contributions will be licensed under the
-[Apache License 2.0](LICENSE) and the terms of the [CLA](CLA.md).
+licence of the path they change, and under the terms of the [CLA](CLA.md). The
+engine (`packages/database-src`, `packages/database-src-extension`,
+`packages/fsm-api-ts`, `packages/fsm-async-worker-gateway-ts`) is
+[AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt); everything else is
+[Apache-2.0](LICENSES/Apache-2.0.txt), including fsm_core's contract files
+(`fsm.machine.schema.*.json`, `xstate.machine.schema.json`, `generated/`) inside
+`packages/database-src`. [LICENSE](LICENSE) and `REUSE.toml` give the exact
+mapping (SPEC-017).
+
+The CLA is what lets the project also offer the engine under a
+[commercial licence](COMMERCIAL.md). Contributing doesn't give you rights to the
+project's names; see [TRADEMARKS.md](TRADEMARKS.md).

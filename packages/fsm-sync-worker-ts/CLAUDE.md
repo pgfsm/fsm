@@ -8,9 +8,10 @@ protocol live in the root `CLAUDE.md` / `AGENTS.md`.
 The `fsmlet` runtime library: the out-of-band worker that drives FSM instances
 forward (see root `CLAUDE.md` point 3 — the API never owns worker lifecycle).
 Kubernetes-style split: `fsmlet` (kubelet — long-running node agent) is assigned
-dispatch entries by the scheduler — the `pg_cron` job (SPEC-003), with
-`pgfsmctl scheduler run` as a fallback — and instances are driven one-shot by
-`pgfsmctl instance …` or the HTTP API.
+dispatch entries by the scheduler — the `pg_cron` job (SPEC-003), registered by
+installing fsm_core (SPEC-016) — and instances are driven one-shot by
+`pgfsmctl instance …` or the HTTP API. The fsmlet checks `fsm_core.version()` at
+startup (`requireFsmCoreVersion`).
 
 **Library only (SPEC-005).** The `fsmctl`, `pgcron` and `fsmscheduler` bins, the
 `src/fsmscheduler/` loop (`runFsmScheduler` and friends) and
@@ -20,9 +21,45 @@ belong in `@pgfsm/ctl`, and project scaffolding in `@pgfsm/cli`. A pgfsm project
 runs this library through its generated
 `sync-worker/typescript/run-sync-worker.ts`.
 
+Since SPEC-018 there's a second fsmlet, `@pgfsm/sync-worker-gateway`
+(`packages/fsm-sync-worker-gateway-ts/`, AGPL-3.0-only), which runs sync
+operations in per-language executors instead of in-process; both share
+`@pgfsm/fsm-engine`. This package's API and default handler arguments are
+unchanged; README.md's "In-process or executor mode" compares the two and has
+the migration steps (moving off `meta.deps`), and ADR-002's Stage 4 records the
+model.
+
 The equivalent for promise/callback-based async operations is the Activity
 Gateway (`packages/fsm-async-worker-gateway-ts/`); the deprecated v1 trio lives
 in `packages/fsm-async-worker-ts/` — see their `CLAUDE.md` files.
+
+## The engine lives in `@pgfsm/fsm-engine` (#748)
+
+Running one instance (`startFSMWorker[WithDBLock]`, `macrostepV2`, transition
+selection, internal events, delays, invoke input, SPEC-014 retries, the SPEC-006
+definition check) moved to `packages/fsm-engine-ts/`, shared with
+`@pgfsm/sync-worker-gateway`. This package keeps the fsmlet loop (`fsmlet.ts`)
+and its public API: `src/fsmlet/fsmworker.ts` and `fsmworker-helper.ts` are thin
+wrappers with the old registration-taking signatures, and
+`registration-operations.ts` turns registrations into the engine's
+`SyncOperations`, calling handlers with the arguments generated stubs take. File
+paths below under `src/fsmlet/` other than those now live in the engine's
+`src/`.
+
+## Handler signatures: `signature: "spec018"` (#739)
+
+`registration-operations.ts` calls a registration marked `signature: "spec018"`
+as `(context, event, params, meta)` for every type, `meta` a frozen
+`SyncOperationMeta` (`type.ts`, the same shape as `@pgfsm/sync-worker-sdk`'s)
+built from the engine's `SyncOperationCall`, with no `deps` and no `msg`, and
+`params` `{}` when absent. Everything else keeps the old in-process arguments
+(listed in that file's doc comment), so existing registrations and stubs are
+untouched (SPEC-018: public API and handler signatures unchanged; the field is
+additive). `@pgfsm/compiler`'s generated registry sets it per entry when the
+stub on disk takes `SyncOperationMeta`, so one generated TS stub runs here and
+in a sync executor alike. Ships in 0.8 (not released yet); the compiler's
+generated `deno.json` pins `^0.8.0`. Tests:
+`test/registration-operations.test.ts`.
 
 ## Commands
 
@@ -185,10 +222,14 @@ Before `registerFsmlet`, `startFsmlet` calls `checkFsmDefinitions`
 classified by `classifyFsmDefinitions` as `missing`, `ambiguous` (several rows
 with different content, from loads that raced before the unique constraint),
 `drifted` (the loaded JSONB's `fsmJsonDigest` differs from the compiled
-`FSM_DEFINITIONS` digest) or `undigested` (no digest given for a served module).
-Any problem throws one `FsmDefinitionCheckError` listing them all, after ending
-the pool, so the fsmlet never registers and the scheduler never routes work to
-it.
+`FSM_DEFINITIONS` digest), `undigested` (no digest given for a served module) or
+`unimplemented` (#621: a definition that matches but calls a guard, named delay
+or input mapper with no registration for that FSM version;
+`syncOperationsNamedIn` lists what an fsm.json calls: transitions' `guard`,
+`xstate.raise` delay keys that aren't numbers, invokes' `inputName`; actions
+aren't checked, since a missing one is skipped, as in XState). Any problem
+throws one `FsmDefinitionCheckError` listing them all, after ending the pool, so
+the fsmlet never registers and the scheduler never routes work to it.
 
 - `fsmDefinitions` is `startFsmlet`/`runFsmlet`'s required third argument
   (#422), after the registrations it's checked against. For JavaScript callers,
@@ -215,8 +256,42 @@ Tests: `test/fsm-definition-check.test.ts` (unit tests for the classifier;
   state. The result is stored as the invoke's `input`, which the archive passes
   on (`start_invoked_async_operation_v2`'s `input`: the actor's payload, or a
   child FSM's context), so redelivery reuses it;
-- a stub that's missing, throws, or returns something that isn't JSON is logged
-  and gives `null` (the actions policy; #590 tracks one policy for all sync
-  operations). `undefined` gives `null` silently.
+- a stub that's missing or returns something that isn't JSON is logged and gives
+  `null`; `undefined` gives `null` silently. A stub that throws fails the step
+  (SPEC-014, below).
 
 Unit tests: `test/invoke-input.test.ts`.
+
+## Sync operation errors (SPEC-014, #618)
+
+`macrostepV2` calls every guard, action, delay function and input mapper through
+`callSyncOperation` (`src/fsmlet/sync-operation-error.ts`), which turns a throw
+into a `SyncOperationError { kind, operation, cause }`. Anything else that fails
+in a step (the database, pgmq, the archive) is a platform error.
+
+`startFSMWorker` runs each event's macrostep and archive through
+`runStepWithRetry` (`src/fsmlet/step-retry.ts`):
+
+- a `SyncOperationError` re-runs the whole step in place, with the same event,
+  after 1 s, 2 s, doubling (capped at 30 s). Each retry reads the instance again
+  (nothing was saved, so it's the row from before the step unless a stop changed
+  it) and works on a `structuredClone` of it, since actions may change their
+  context in place. Attempts are numbered from the message's `read_ct` (internal
+  events from 1), so a restart carries on counting;
+- after `maxAttempts` (`FsmletOptions.syncOperationRetry`, per FSM via `fsms`,
+  default 3, validated before `startFsmlet` connects), `saveError` calls the
+  archive with status `error`, the row's own state, context and snapshot, no new
+  invokes or timers, and the error record. The archive's terminal path
+  (SPEC-011) stops invokes, archives timers and the queue, and notifies a parent
+  FSM; the worker then stops on the error status;
+- a platform error is retried with the same backoff and never counts, including
+  one while saving the error.
+
+Nothing else is read for the instance while a step retries, so its events stay
+in order. There's no visibility timeout to extend: only the worker holding the
+instance's lock (`fsm_instance_lock`) reads its queue. A missing guard, delay or
+input mapper is refused at startup (`unimplemented`, #621); the runtime
+fallbacks (guard false, delay sent now, input `null`) remain for callers that
+don't pass registrations to the check. A missing action is skipped.
+
+Unit tests: `test/step-retry.test.ts`.

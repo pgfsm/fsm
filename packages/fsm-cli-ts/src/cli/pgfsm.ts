@@ -4,7 +4,15 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { getLogger } from "@logtape/logtape";
 import { configureLogging } from "@pgfsm/logging";
-import { addFsm, FsmExistsError, MachineImportError } from "../commands/add.ts";
+import { SyncLanguageConflictError } from "@pgfsm/compiler";
+import {
+  addFsm,
+  FsmExistsError,
+  isSyncLang,
+  MachineImportError,
+  SYNC_LANGS,
+  type SyncLang,
+} from "../commands/add.ts";
 import {
   checkCreateTarget,
   checkProjectName,
@@ -28,7 +36,7 @@ const EXIT = {
 const LOG_CATEGORY = "@pgfsm/cli";
 
 const args = parseArgs(Deno.args, {
-  string: ["fsm-name", "fsm-version", "name", "C"],
+  string: ["fsm-name", "fsm-version", "name", "C", "sync-lang"],
   boolean: ["help", "version", "dry-run", "force", "no-input", "verbose"],
   alias: { h: "help", v: "version", N: "fsm-name", V: "fsm-version" },
 });
@@ -47,8 +55,8 @@ const logger = getLogger([LOG_CATEGORY]);
 const HELP = `pgfsm ${PACKAGE_VERSION} — create and grow FSM worker projects
 
 USAGE
-  npx @pgfsm/cli create <dir> [<source>] [--name <project>] [--dry-run]
-  npx @pgfsm/cli add <source> [-N <fsm-name>] [-V <vNN>] [--force] [--dry-run]
+  npx @pgfsm/cli create <dir> [<source>] [--name <project>] [--sync-lang <lang>] [--dry-run]
+  npx @pgfsm/cli add <source> [-N <fsm-name>] [-V <vNN>] [--sync-lang <lang>] [--force] [--dry-run]
 
   <source> is a folder of <fsmName>/<vNN>/{machine.ts|fsm.json}, a single
   machine.ts, or a single fsm.json.
@@ -65,6 +73,9 @@ OPTIONS
   -N, --fsm-name <name>     FSM name, for a single-file <source>
   -V, --fsm-version <vNN>   FSM version (v01, v02, ...), for a single-file <source>
       --name <project>      Project name for create (default: <dir>'s name)
+      --sync-lang <lang>    Language of a new FSM version's actions, guards, delays
+                            and input mappers: typescript (default) or python. Each
+                            FSM version keeps the language it was added in
   -C <dir>                  Use the project at <dir> instead of searching upward
       --dry-run             Show what would change; write nothing
       --force               Regenerate an existing fsm/<name>/<vNN>/
@@ -84,6 +95,22 @@ const ask: Ask = async (question) => {
     rl.close();
   }
 };
+
+/** --sync-lang, validated (SPEC-018): typescript or python, or unset. */
+function syncLangFlag(): SyncLang | undefined {
+  const value = args["sync-lang"];
+  if (value === undefined) return undefined;
+  if (!isSyncLang(value)) {
+    throw new CreateError(
+      `--sync-lang must be ${SYNC_LANGS.join(" or ")}, got "${value}"${
+        value === "rust" || value === "go"
+          ? " (Rust and Go sync executors come later: SPEC-018 milestone 2)"
+          : ""
+      }.`,
+    );
+  }
+  return value;
+}
 
 function identityFlags() {
   return { name: args["fsm-name"], version: args["fsm-version"] };
@@ -134,6 +161,7 @@ async function cmdCreate(): Promise<void> {
   const dir = resolve(dirArg);
   const name = args.name ?? basename(dir);
   checkProjectName(name);
+  const syncLang = syncLangFlag();
   await checkCreateTarget(dir);
   const sources = source
     ? await resolveSources(source, Deno.cwd(), identityFlags(), ask)
@@ -147,6 +175,7 @@ async function cmdCreate(): Promise<void> {
       toolVersion: PACKAGE_VERSION,
       sources,
       report,
+      syncLang,
     }));
   printResult(dir, report, `Created ${name} at ${dir}`);
   if (!args["dry-run"]) {
@@ -161,6 +190,7 @@ Next:
 async function cmdAdd(): Promise<void> {
   const source = args._[1] === undefined ? undefined : String(args._[1]);
   if (!source) throw new SourceError("add needs a <source>");
+  const syncLang = syncLangFlag();
   const project = await loadProject(args.C ? resolve(args.C) : Deno.cwd());
   console.log(`Using project: ${project.root}`);
   warnOnDrift(project.config);
@@ -174,7 +204,7 @@ async function cmdAdd(): Promise<void> {
   const report = new WriteReport();
   await run(project.root, report, async (target) => {
     for (const s of sources) {
-      await addFsm(target, s, { force: args.force, report });
+      await addFsm(target, s, { force: args.force, report, syncLang });
     }
   });
   printResult(
@@ -237,8 +267,12 @@ function exitCodeFor(err: unknown): number | undefined {
     return EXIT.USAGE;
   }
   if (err instanceof NoProjectError) return EXIT.NOT_FOUND;
-  // A version that exists without --force, or a machine.ts that won't import.
-  if (err instanceof FsmExistsError || err instanceof MachineImportError) {
+  // A version that exists without --force, a machine.ts that won't import, or
+  // a version whose sync logic is already in another language (SPEC-018).
+  if (
+    err instanceof FsmExistsError || err instanceof MachineImportError ||
+    err instanceof SyncLanguageConflictError
+  ) {
     return EXIT.GENERAL;
   }
   return undefined;

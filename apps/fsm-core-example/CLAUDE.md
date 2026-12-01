@@ -84,3 +84,86 @@ one `cancel_acknowledged` row with reason `STATE_EXITED` and outcome `aborted`,
 no marker file after the 5s, and the instance in `Abandoned` with no actor
 event. `SPEC012_LANGUAGES` narrows the languages. CI runs it last in the
 "SPEC-011 end-to-end" job, which installs uv, Go and Rust for it.
+
+## SPEC-014 end-to-end test (#620)
+
+`spec014Error/` and `spec014Child/` are SPEC-014's test machines. Each scenario
+starts a new `spec014Error` instance in `Idle`:
+
+- `FLAKY`, then `NEXT`: `spec014FlakyOnce` throws on the first attempt of each
+  step (`meta.attempt` 1), then passes. The worker retries `FLAKY` in place, so
+  `NEXT` arrives in `AfterFlaky` and the instance ends in `Ordered`;
+- `BROKEN`: `spec014AlwaysThrows` always throws, so after the default 3 attempts
+  the instance is in status `error`, still in `Idle`, with
+  `{ kind, name, message, attempts, eventType }` saved;
+- `START_CHILD`: invokes `spec014Child`, whose entry action always throws. The
+  test's fsmlet runs it with `syncOperationRetry.fsms.spec014Child.maxAttempts`
+  1, so it errors on the first attempt and the parent's `onError` takes it to
+  `ChildFailed`.
+
+`spec014Error/v01/spec014-journey-test.ts` runs the scheduler and an fsmlet from
+source (no gateway: neither machine invokes an actor). CI runs it after
+SPEC-013's journey test, in the same job.
+
+## SPEC-018 end-to-end test (#737)
+
+`spec014Error/v01/spec018-executor-journey-test.ts` replays SPEC-014's three
+scenarios with no in-process sync operation: the scheduler,
+`@pgfsm/sync-worker-gateway` and a `SyncExecutor` from `@pgfsm/sync-worker-sdk`
+serving the same generated spec014 registries over the gateway's Unix socket.
+The saved errors must match the in-process test's exactly, from the same stubs:
+since #740 debug-only's implemented stubs take SPEC-018's
+`(context, event, params, meta)` (registry `signature: "spec018"`), so the
+in-process fsmlet and the executor call them alike, and `spec014FlakyOnce`
+throws on `meta.attempt` 1 in both. A fourth step stops the executor, sends
+`FLAKY` and `NEXT`, and starts it again within the gateway's grace period: the
+calls wait (transport errors, not counted) and the instance reaches `Ordered`
+with no error. CI runs it after SPEC-014's journey test, in the same job.
+
+## SPEC-018 CLI project test (#740)
+
+`spec014Error/v01/spec018-cli-journey-test.ts` checks that a project made by
+`@pgfsm/cli create --sync-lang typescript|python` runs in executor mode: from
+`spec014Error` and `spec014Child`, with debug-only's implementations in its
+stubs (TypeScript copied, Python ported), it starts the fsmlet as the project's
+`npm run sync-gateway` would (the gateway CLI from source, with that script's
+arguments, #762) and that language's generated executor, as processes on one
+socket, then FLAKY + NEXT reach `Ordered` and START_CHILD reaches `ChildFailed`.
+Projects live under this app's `.test-fixtures/` (gitignored) and run with
+`--config` this app's `deno.json`, so `@pgfsm/*` resolve to source; that's also
+why this app maps `dotenv`, which the generated entry points import. Python runs
+with `pgfsm-sync-worker-sdk`'s uv environment (`uv run --project`); without `uv`
+that step is skipped. CI runs it after SPEC-012's journey test, in the same job.
+
+## SPEC-018 conformance suite (#744)
+
+`conformance/conformance-test.ts` runs the scenarios of `conformanceMain/v01`
+(and its child `conformanceChild/v01`) three ways against `DATABASE_URL`:
+in-process (`@pgfsm/sync-worker`, the baseline), and through
+`@pgfsm/sync-worker-gateway` with the TypeScript executor
+(`conformance/ts-executor.ts`, a process) and the Python executor
+(`test-apps/conformance/python`'s generated `run_sync_executor.py`, via
+`uv run --project packages/fsm-sync-worker-sdk-python`). The sync logic lives in
+`test-apps/conformance/{typescript,python}` (see its README).
+
+Scenarios: exit/transition/entry/initial order and context threading, then
+`done.state` (`ORDER`, `FINISH`); lazy guard selection in parallel regions
+(`PICK`, `GO`); a named `after` delay (`WAIT`); child FSM input (`SPAWN`); a
+throwing guard (`BREAK`); a 600 ms action (`SLOW`). Executor ways only: the
+executor SIGKILLed mid-call and restarted within the grace period must end like
+in-process `SLOW`; a call past the 1.5 s deadline (`TOO_SLOW`) must fail the
+same way in both executors.
+
+After each scenario it reads what the archive wrote: the instance and its
+children (state, status, context, output, error, XState snapshot, invoke and
+delayed-event queue data, internal events) and the instance's event log,
+normalized (ids in order of appearance, timestamps, pgmq message ids and read
+counts dropped). Every way must match. `CONFORMANCE_DUMP=<file>` writes them
+out.
+
+Known: in `Regions`, only R1 takes `GO`; R2 (an unguarded fallback after a false
+guard) stays in `Start` in every way, where XState would take both regions'
+transitions. The suite compares the current behaviour; it isn't a sync-operation
+difference (#759).
+
+CI runs it after the SPEC-018 CLI project test, in the same job.

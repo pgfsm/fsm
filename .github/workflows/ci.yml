@@ -18,15 +18,18 @@ jobs:
   # Decides whether the two Supabase jobs (database, spec011-e2e: ~4 min each,
   # mostly image pulls) can be affected by this PR (#606). They're skipped
   # only when every changed file is on the can't-matter list below, so a new
-  # path runs them by default. Pushes to main always run everything.
+  # path runs them by default. It also gates the two Rust jobs on the pgrx
+  # extension (#699). Pushes to main always run everything.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       db: ${{ steps.filter.outputs.db }}
+      ext: ${{ steps.ext.outputs.ext }}
+      code: ${{ steps.code.outputs.code }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2 # the PR merge commit's first parent is the base tip
@@ -55,12 +58,87 @@ jobs:
           done < <(git diff --name-only HEAD^1 HEAD)
           echo "db=$db" | tee -a "$GITHUB_OUTPUT"
 
+      # The pgrx crate is unused (see its README), so its fmt/clippy jobs run
+      # only when the crate, the toolchain pin, or this workflow changes (#699).
+      - name: Can this change affect the pgrx extension?
+        id: ext
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "ext=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ext=false
+          while IFS= read -r f; do
+            if [[ "$f" == packages/database-src-extension/fsm_core/* ]] ||
+              [[ "$f" == rust-toolchain.toml ]] ||
+              [[ "$f" == .github/workflows/ci.yml ]]; then
+              echo "affects the pgrx extension: $f"
+              ext=true
+              break
+            fi
+          done < <(git diff --name-only HEAD^1 HEAD)
+          echo "ext=$ext" | tee -a "$GITHUB_OUTPUT"
+
+      # A docs-only PR (#767) can't affect the type-check, the unit tests or the
+      # SDK jobs: they're skipped when every changed file is documentation,
+      # licensing text or editor/agent config. Unlike `db`, any workflow change
+      # counts as code. Formatting, lint, the licence check and Docs links still
+      # run on every PR. Pushes to main always run everything.
+      - name: Can this change affect code?
+        id: code
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "code=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          docs='^(.*\.md|docs/.*|LICENSES/.*|LICENSE|NOTICE|REUSE\.toml|\.github/ISSUE_TEMPLATE/.*|\.github/[^/]+\.(md|yml|yaml)|renovate\.json|\.gitleaks\.toml|\.vscode/.*|\.claude/.*|\.agents/.*)$'
+          code=false
+          while IFS= read -r f; do
+            if [[ ! "$f" =~ $docs ]]; then
+              echo "affects code: $f"
+              code=true
+              break
+            fi
+          done < <(git diff --name-only HEAD^1 HEAD)
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # Relative links and #anchors in every tracked markdown file resolve (#767).
+  # Offline: external URLs aren't fetched, so it can't flake on other sites.
+  # All files, not just changed ones: renaming a file or a heading breaks links
+  # elsewhere. Fast (well under a second for the repo).
+  docs-links:
+    name: Docs links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: List tracked markdown
+        id: files
+        run: |
+          {
+            echo "args<<EOF"
+            echo "--offline --include-fragments --no-progress"
+            git ls-files '*.md'
+            echo "EOF"
+          } >>"$GITHUB_OUTPUT"
+
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: ${{ steps.files.outputs.args }}
+          fail: true
+          jobSummary: true
+
   deno:
     name: Deno (fmt · lint · test)
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2 # the PR merge commit's first parent, for Lint (changed files)
 
@@ -89,11 +167,11 @@ jobs:
           set -euo pipefail
           mapfile -t files < <(git diff --name-only --diff-filter=AMR HEAD^1 HEAD -- \
             '*.ts' '*.tsx' '*.js' '*.jsx' \
-            ':(glob,exclude)test-apps/*/sync-worker/**/actions/**' \
-            ':(glob,exclude)test-apps/*/sync-worker/**/guards/**' \
-            ':(glob,exclude)test-apps/*/sync-worker/**/delays/**' \
-            ':(glob,exclude)test-apps/*/sync-worker/**/inputs/**' \
-            ':(glob,exclude)test-apps/*/async-worker/typescript/**/actors/**')
+            ':(glob,exclude)test-apps/**/sync-worker/**/actions/**' \
+            ':(glob,exclude)test-apps/**/sync-worker/**/guards/**' \
+            ':(glob,exclude)test-apps/**/sync-worker/**/delays/**' \
+            ':(glob,exclude)test-apps/**/sync-worker/**/inputs/**' \
+            ':(glob,exclude)test-apps/**/async-worker/typescript/**/actors/**')
           if ((${#files[@]} == 0)); then
             echo "No changed TS/JS files."
             exit 0
@@ -112,6 +190,18 @@ jobs:
       - name: pg imports carry @ts-types
         run: deno run --allow-read --allow-run=git scripts/check-pg-types-directive.ts
 
+      # Blocking: fsm_core SQL (schemas and @pgfsm/db's inline SQL) reads the
+      # clock only through fsm_core.tx_now() / wall_now(), or the deterministic
+      # simulator sees real time (SPEC-015, #642).
+      - name: fsm_core SQL reads the clock through the seams
+        run: deno run --allow-read --allow-run=git scripts/check-sql-clock-seams.ts
+
+      # Blocking: every package's declared licence (manifest, build-npm.ts,
+      # LICENSE file) matches REUSE.toml, and no shipped Apache-2.0 code
+      # imports AGPL-3.0-only code (SPEC-017, #709).
+      - name: Licences match REUSE.toml
+        run: deno run --allow-read scripts/check-licenses.ts
+
       # Blocking: the API app stopped compiling after #341 and nobody noticed,
       # because no job type-checked it (#472); @pgfsm/db, pgfsmctl and
       # @pgfsm/sync-worker only looked clean because pg was `any` (#479).
@@ -120,12 +210,18 @@ jobs:
       # source no test imports is otherwise never type-checked. The *.node.ts
       # files are dnt's Node-only mappings and aren't Deno-checkable.
       - name: Type-check (API and every published Deno package)
+        if: needs.changes.outputs.code == 'true'
         run: >-
           deno check
-          apps/fsm-core-ts-hono-deno/deno.ts apps/fsm-core-ts-hono-deno/src/cli/index.ts apps/fsm-core-ts-hono-deno/test
+          packages/fsm-api-ts/deno.ts packages/fsm-api-ts/mod.ts packages/fsm-api-ts/src/cli/index.ts packages/fsm-api-ts/test
           packages/fsm-core-db-ts/src/index.ts packages/fsm-core-db-ts/test
           packages/fsm-ctl-ts/src/index.ts packages/fsm-ctl-ts/src/cli/pgfsmctl.ts packages/fsm-ctl-ts/test
+          packages/fsm-engine-ts/src/index.ts packages/fsm-engine-ts/test
           packages/fsm-sync-worker-ts/src/index.ts packages/fsm-sync-worker-ts/test
+          packages/fsm-sync-worker-gateway-ts/src/index.ts
+          packages/fsm-sync-worker-gateway-ts/src/cli/sync-worker-gateway.ts
+          packages/fsm-sync-worker-gateway-ts/test
+          packages/fsm-sync-worker-sdk-ts/src/index.ts packages/fsm-sync-worker-sdk-ts/test
           packages/fsm-compiler-ts/src/index.ts packages/fsm-compiler-ts/src/cli/index.ts packages/fsm-compiler-ts/test
           packages/fsm-cli-ts/src/index.ts packages/fsm-cli-ts/src/cli/pgfsm.ts packages/fsm-cli-ts/test
           packages/fsm-async-worker-gateway-ts/src/index.ts
@@ -140,21 +236,24 @@ jobs:
       # The fsm-core-db-ts and fsm-sync-worker-ts test/ dirs are included
       # because their DB tests skip themselves without DATABASE_URL.
       - name: Test (unit)
-        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-sync-worker-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test apps/fsm-core-ts-hono-deno/stoker-src
+        if: needs.changes.outputs.code == 'true'
+        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-engine-ts/test packages/fsm-sync-worker-ts/test packages/fsm-sync-worker-gateway-ts/test packages/fsm-sync-worker-sdk-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test packages/fsm-api-ts/stoker-src packages/fsm-api-ts/test scripts/check-licenses.test.ts packages/database-src/scripts/prerequisites-sql.test.ts packages/database-src/scripts/upgrade-script-preamble.test.ts
 
   python-async-worker-sdk:
     name: Python async worker SDK (test · build)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/fsm-async-worker-sdk-python
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       # The package is managed with uv (pyproject.toml + uv.lock). The tests
       # run ActorWorker end to end against an in-process gRPC gateway on a
@@ -167,15 +266,51 @@ jobs:
       - name: Build sdist + wheel
         run: uv build
 
+  python-sync-worker-sdk:
+    name: Python sync worker SDK (test · build)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/fsm-sync-worker-sdk-python
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      # Deno (from the root .prototools) for tests/test_gateway_interop.py,
+      # which runs the executor against @pgfsm/sync-worker-gateway's real
+      # server from repository source.
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+
+      # uv (pyproject.toml + uv.lock); pgfsm-proto-codegen-sync comes from
+      # the monorepo's gen-sync/python through [tool.uv.sources]. No database.
+      - name: Test
+        run: |
+          pip install uv
+          uv run --locked pytest -q
+
+      # --no-sources: what the release builds (pypi-publish.yml).
+      - name: Build sdist + wheel
+        run: uv build --no-sources
+
   rust-async-worker-sdk:
     name: Rust async worker SDK (fmt · clippy · test · package)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
         working-directory: packages/fsm-async-worker-sdk-rust
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Version and components (rustfmt, clippy) come from the root
       # rust-toolchain.toml, found by rustup's upward search.
@@ -183,7 +318,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Cache cargo registry + target dir
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/fsm-async-worker-sdk-rust
 
@@ -205,13 +340,15 @@ jobs:
 
   go-async-worker-sdk:
     name: Go async worker SDK (gofmt · vet · test)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/fsm-async-worker-sdk-go
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -238,13 +375,15 @@ jobs:
 
   rust-fmt:
     name: Rust (fmt)
+    needs: changes
+    if: needs.changes.outputs.ext == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: packages/database-src-extension/fsm_core
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Version, profile, and components (rustfmt, clippy) come from the root
       # rust-toolchain.toml; a bare `rustup toolchain install` reads it, and
@@ -259,6 +398,8 @@ jobs:
   # below (PG 15 headers, cargo-pgrx, pgrx init) — fmt fails fast in parallel.
   rust-clippy:
     name: Rust (clippy)
+    needs: changes
+    if: needs.changes.outputs.ext == 'true'
     runs-on: ubuntu-latest
     # Cold cache: cargo-pgrx compiles for ~5 min before clippy even starts.
     timeout-minutes: 30
@@ -266,7 +407,7 @@ jobs:
       run:
         working-directory: packages/database-src-extension/fsm_core
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install
@@ -274,7 +415,7 @@ jobs:
       # Caches the cargo registry and the crate's target dir, keyed on
       # Cargo.lock + rustc version. Must run after the toolchain install.
       - name: Cache cargo registry + target dir
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/database-src-extension/fsm_core
 
@@ -330,39 +471,32 @@ jobs:
       run:
         working-directory: packages/database-src
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Installs proto and runs `proto install` against the root .prototools.
+      # Installs proto and runs `proto install` against the root .prototools
+      # (Deno and Node).
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
 
-      # moonrepo/setup-toolchain only resolves the root .prototools (Deno).
-      # Node is pinned separately in packages/database-src/.prototools, so run
-      # `proto install` again scoped to this directory to pick that pin up too.
-      - name: Install Node (from packages/database-src/.prototools)
-        run: proto install
-
       - name: npm install
         run: npm install
 
-      # Full local Supabase stack (Postgres + gotrue + storage + pgmq, etc.) via
-      # Docker, which ubuntu-latest already has. First pull is several GB and
-      # takes a couple of minutes — no image-layer caching here yet.
-      - name: Start local Supabase
-        run: npm run supabase:start
+      # Postgres only (#612): every test here talks to it directly on 54322
+      # (pgTAP, db reset, DATABASE_URL; the API and pgfsmctl tests run with
+      # DB_TYPE=postgres, so no Supabase client). -x skips pulling and starting
+      # the rest of the stack (auth, storage, realtime, kong, PostgREST, studio,
+      # …). Local `npm run supabase:start` still starts everything.
+      - name: Start local Supabase (Postgres only)
+        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
         run: npm run supabase:db:reset
 
-      # cron.schedule() is a data-level call, so `supabase db diff` never puts
-      # it in migrations/ and `db reset` doesn't register the job. Run the real
-      # deploy step (SPEC-005), so the pg_cron pgTAP test checks what a deploy
-      # actually does (#468).
-      - name: Register pg_cron job (pgfsmctl)
-        working-directory: packages/fsm-ctl-ts
-        run: deno task pgfsmctl db cron register --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      # The pg_cron job needs no separate step: the 1.2.0 baseline migration registers
+      # it (SPEC-016, #688), so the pg_cron pgTAP test checks what db reset,
+      # the full install and the PGXN form all leave behind.
 
       # Runs the pgTAP suite in supabase/tests/ (see docs/guides/development.md).
       - name: Run pgTAP tests
@@ -376,19 +510,21 @@ jobs:
       # The gateway's two DB-backed files only (its other tests run in the
       # Deno job): the capacity bound and redelivery (#396, #537), and
       # detecting a state exit by LISTEN and the sweep (#538), which also
-      # needs this direct connection to LISTEN on.
-      - name: DB-backed Deno tests (@pgfsm/db, API auth, pgfsmctl incl. API tier, gateway)
+      # needs this direct connection to LISTEN on. The sync-worker gateway's
+      # gateway.test.ts registers with the real scheduler tables (SPEC-018).
+      - name: DB-backed Deno tests (@pgfsm/db, API auth, pgfsmctl incl. API tier, gateways)
         working-directory: .
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: >-
           deno test --allow-all
           packages/fsm-core-db-ts/test
-          apps/fsm-core-ts-hono-deno/test
+          packages/fsm-api-ts/test
           packages/fsm-ctl-ts/test
           packages/fsm-async-worker-gateway-ts/test/poll_loop_capacity_db_test.ts
           packages/fsm-async-worker-gateway-ts/test/cancel_detection_db_test.ts
           packages/fsm-async-worker-gateway-ts/test/cancel_ack_log_db_test.ts
+          packages/fsm-sync-worker-gateway-ts/test/gateway.test.ts
 
   # SPEC-011's end-to-end acceptance (#536): a parent FSM's state exits while
   # its invoked child FSM or actor is running, and is re-entered while one is
@@ -406,23 +542,20 @@ jobs:
       run:
         working-directory: packages/database-src
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Installs proto and runs `proto install` against the root .prototools.
+      # Installs proto and runs `proto install` against the root .prototools
+      # (Deno and Node).
       - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
         with:
           auto-install: true
 
-      # Node is pinned in packages/database-src/.prototools (see the database
-      # job).
-      - name: Install Node (from packages/database-src/.prototools)
-        run: proto install
-
       - name: npm install
         run: npm install
 
-      - name: Start local Supabase
-        run: npm run supabase:start
+      # Postgres only, as in the database job (#612).
+      - name: Start local Supabase (Postgres only)
+        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
@@ -444,12 +577,30 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: deno test --allow-all fsm/spec013Input/v01/spec013-journey-test.ts
 
+      # SPEC-014's end-to-end test (#620): a throwing sync operation is retried
+      # in place, then sets status error. Scheduler and fsmlet only (no actors).
+      - name: SPEC-014 journey test
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all fsm/spec014Error/v01/spec014-journey-test.ts
+
+      # SPEC-018's end-to-end test (#737): the same SPEC-014 scenarios with
+      # every sync operation in a TypeScript executor, through
+      # @pgfsm/sync-worker-gateway, plus an executor restart that costs no
+      # attempt.
+      - name: SPEC-018 journey test
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all fsm/spec014Error/v01/spec018-executor-journey-test.ts
+
       # SPEC-012's end-to-end test (#545) runs test-apps/debug-only's Python,
       # Rust and Go workers as subprocesses, beside the in-process TypeScript
       # one: uv, cargo (rust-toolchain.toml) and go must be on PATH.
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Install uv
         run: pip install uv
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -465,6 +616,83 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: deno test --allow-all fsm/spec012Cancel/v01/spec012-journey-test.ts
 
+      # #740's acceptance check: a project made by @pgfsm/cli create
+      # (--sync-lang typescript, then python) runs debug-only's spec014 FSMs
+      # through its generated run-sync-gateway.ts and executor, as processes.
+      # Needs uv (installed above) for the Python executor.
+      - name: SPEC-018 CLI project journey test
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          PGFSM_SKIP_GO_TIDY: "1"
+        run: deno test --allow-all fsm/spec014Error/v01/spec018-cli-journey-test.ts
+
+      # SPEC-018's cross-language conformance suite (#744): the same scenarios
+      # in-process, in the TypeScript executor and in the Python executor
+      # must leave the same rows. Needs uv (installed above).
+      - name: SPEC-018 conformance suite
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all conformance/conformance-test.ts
+
+      # SPEC-007's process-level E2E (#458): the gateway CLI from source over
+      # TLS with per-language tokens, test-apps/e2e's four workers as
+      # subprocesses. Core flow, auth and token rotation, bounded connections,
+      # and gateway restarts under load. Same toolchains as SPEC-012's.
+      - name: SPEC-007 process-level E2E
+        working-directory: test-apps/e2e/tools
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all spec007-process-e2e-test.ts
+
+  # SPEC-016's local stack (#691): a project from `pgfsm create`, its generated
+  # docker-compose.yml brought up, then key bootstrap, pgfsmctl config set,
+  # fsm load and instance create. From source: the API and gateway images are
+  # built here, and fsm_core's install SQL is dumped from the migrations, so
+  # it runs before any of them is released (a released-artifacts variant
+  # follows the releases).
+  compose-e2e:
+    name: Compose stack end-to-end
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: moonrepo/setup-toolchain@261c62cb5b0f580c7be7c8cd0f023a2e96756095 # v0.6.4
+        with:
+          auto-install: true
+
+      - name: npm install
+        working-directory: packages/database-src
+        run: npm install
+
+      # Postgres only, as in the database job (#612); `start` applies every
+      # migration.
+      - name: Start local Supabase (Postgres only)
+        working-directory: packages/database-src
+        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # The plain-SQL install of the newest version, as a release builds it.
+      - name: Dump fsm_core's install SQL
+        id: sql
+        working-directory: packages/database-src
+        run: |
+          set -euo pipefail
+          version=$(npx tsx get-existing-highest-pkg-version.ts fsm_core)
+          deno run --allow-all supabase-dump-for-full-version.ts --version "$version"
+          echo "file=$PWD/all-output-with-prerequisite-check/fsm_core--$version.sql" >>"$GITHUB_OUTPUT"
+
+      # Frees port 54322 for the compose stack's database.
+      - name: Stop local Supabase
+        working-directory: packages/database-src
+        run: npm run supabase:stop
+
+      - name: pgfsm create + docker compose up + key, load, create
+        run: deno run --allow-all packages/fsm-cli-ts/scripts/compose-e2e.ts --install-sql "${{ steps.sql.outputs.file }}"
+
   # The one check the main ruleset requires from this workflow (#606), so a
   # skipped job can't leave a PR waiting on a check that never reports, and a
   # failure in any job here blocks the merge. Skipped counts as fine; add new
@@ -474,14 +702,17 @@ jobs:
     if: always()
     needs:
       - changes
+      - docs-links
       - deno
       - python-async-worker-sdk
+      - python-sync-worker-sdk
       - rust-async-worker-sdk
       - go-async-worker-sdk
       - rust-fmt
       - rust-clippy
       - database
       - spec011-e2e
+      - compose-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

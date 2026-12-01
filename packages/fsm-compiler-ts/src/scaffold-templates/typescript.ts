@@ -8,4 +8,10 @@ import { render as inputs } from "./eta/typescript/inputs.generated.ts";
 /** TypeScript operation-logic stub templates. Sourced from eta/typescript/*.eta. */
 export const typescriptTemplates: LanguageTemplateSet = {
   stubs: { actions, guards, delays, actors, inputs },
+  // Sync stubs take SPEC-018's meta, typed by their version's registry (a
+  // type-only import: nothing loads at runtime). Once per file.
+  preamble: (kind) =>
+    kind === "actors"
+      ? ""
+      : `import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";\n\n`,
 };

@@ -1,5 +1,13 @@
 // <%~ it.label %>: <%~ it.name %>
-export function <%~ it.fnName %>(context: any, event: any): number {
+// Called in a sync executor or in-process (SPEC-018) with the instance's
+// context, the event being processed, this delay's params and read-only
+// meta. Return the delay in milliseconds.
+export function <%~ it.fnName %>(
+  context: any,
+  event: any,
+  params: any,
+  meta: SyncOperationMeta,
+): number {
   // <%~ it.todo %>
   return 0;
 }
