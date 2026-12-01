@@ -22,6 +22,7 @@ export { createAsyncOperationLogic } from "./create-async-logic.ts";
 export {
   generateSyncOperationLogicFromFolders,
   generateSyncOperationLogicFromFsmJson,
+  SyncLanguageConflictError,
 } from "./generate-sync-operation-logic.ts";
 export { generateAll } from "./generate-all.ts";
 export { withWritePolicy } from "./write-policy.ts";

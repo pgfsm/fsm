@@ -1,0 +1,16 @@
+// <%~ it.label %>: <%~ it.name %>
+// Builds this invoke's input when it starts (SPEC-013), from the instance's
+// context and the event that entered the state. The Go sync executor is
+// SPEC-018 milestone 2; until then this stub isn't run.
+<% if (it.mapperSource) { -%>
+//
+// machine.ts's input function, for reference (port it here):
+<% for (const line of it.mapperSource.split("\n")) { -%>
+//   <%~ line %>
+<% } -%>
+<% } -%>
+func <%~ it.fnName %>(context map[string]any, event map[string]any) any {
+	// <%~ it.todo %>
+	return nil
+}
+

@@ -1,5 +1,10 @@
 # <%~ it.label %>: <%~ it.name %>
-def <%~ it.fnName %>(context, event):
+# Called by the sync executor (SPEC-018) with the instance's context, the
+# event being processed, this action's params and read-only meta
+# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return the new context, or None
+# to keep it. Pure: no database or I/O here (use an invoked actor for that).
+# `async def` works too.
+def <%~ it.fnName %>(context, event, params, meta):
     # <%~ it.todo %>
-    pass
+    return None
 

@@ -5,20 +5,21 @@ import { writeOwnedFile } from "./write-policy.ts";
 import { readInputMappers } from "./generate-fsm-json.ts";
 import { extractFsmPluginRefs, RAISE_CANCEL } from "./util.ts";
 import {
+  assertPythonSyncOperationNames,
   eachVersionedFsmFolder,
   formatTsFilesBestEffort,
   fsmIdentityFromVersionFolderPath,
+  isSyncRegistryLang,
   operationFileBaseName,
+  SUPPORTED_OPERATION_LANGS,
   writeAggregateSyncOperationRegistry,
   writeOperationModule,
+  writePythonSyncExecutor,
   writeSyncOperationRegistry,
   writeSyncWorkerRunner,
 } from "./operation-logic-scaffold.ts";
-import type {
-  FsmMachineJson,
-  OperationLang,
-  WorkflowType,
-} from "./types/index.ts";
+import { isNotFoundError } from "./util.ts";
+import type { FsmMachineJson, OperationLang } from "./types/index.ts";
 
 const logger = getLogger(["@pgfsm/compiler", "sync-logic"]);
 
@@ -32,24 +33,127 @@ const logger = getLogger(["@pgfsm/compiler", "sync-logic"]);
  */
 const SYNC_WORKER_DIR_NAME = "sync-worker";
 
+/** An `after` key that's a literal delay in ms, as fsm-engine reads it. */
+const LITERAL_DELAY_KEY = /^\d+(\.\d+)?$/;
+
+/** Default sync language for an FSM version generated for the first time. */
+export const DEFAULT_SYNC_LANG: OperationLang = "typescript";
+
 /**
- * Writes action/guard/delay stubs for one already-parsed fsm.json into
- * `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/`, in each of
- * `langs` — plus, for `typescript`, that version's
- * `sync-operation-registry.generated.ts` (see
+ * Raised when one FSM version would get sync logic in a second language
+ * (SPEC-018, section 7): an FSM version's sync language is the language its
+ * sync logic was generated in, and its operations run in that language's
+ * executor.
+ */
+export class SyncLanguageConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SyncLanguageConflictError";
+  }
+}
+
+/**
+ * The languages that already have sync logic for `<fsmName>/<fsmVersion>`
+ * under `<writeRootAbsPath>/sync-worker/<lang>/`.
+ */
+export async function syncLanguagesOnDisk(
+  writeRootAbsPath: string,
+  fsmName: string,
+  fsmVersion: string,
+): Promise<OperationLang[]> {
+  const found: OperationLang[] = [];
+  for (const lang of SUPPORTED_OPERATION_LANGS) {
+    try {
+      const stat = await Deno.stat(
+        `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/${lang}/${fsmName}/${fsmVersion}`,
+      );
+      if (stat.isDirectory) found.push(lang);
+    } catch (err) {
+      if (!isNotFoundError(err)) throw err;
+    }
+  }
+  return found;
+}
+
+/**
+ * Decides `<fsmName>/<fsmVersion>`'s sync language (SPEC-018, section 7,
+ * #739). The language already on disk wins: in folder mode a different
+ * `requested` language is logged and ignored (it chooses only for versions
+ * not generated yet), so rerunning over a project with mixed languages
+ * refreshes each version in its own. When the caller named this one version
+ * (`explicit`: single-file mode) and asked for a different language, that's
+ * an error. So is a version already on disk in two languages.
+ */
+export async function resolveSyncLanguage(
+  writeRootAbsPath: string,
+  fsmName: string,
+  fsmVersion: string,
+  requested: OperationLang | undefined,
+  explicit: boolean,
+): Promise<OperationLang> {
+  const onDisk = await syncLanguagesOnDisk(
+    writeRootAbsPath,
+    fsmName,
+    fsmVersion,
+  );
+  if (onDisk.length > 1) {
+    throw new SyncLanguageConflictError(
+      `${fsmName}/${fsmVersion} has sync logic in ${onDisk.join(" and ")} (${
+        onDisk.map((l) =>
+          `${SYNC_WORKER_DIR_NAME}/${l}/${fsmName}/${fsmVersion}/`
+        )
+          .join(", ")
+      }); one FSM version can't have two sync languages (SPEC-018). Keep one and remove the others.`,
+    );
+  }
+  const existing = onDisk[0];
+  if (existing === undefined) return requested ?? DEFAULT_SYNC_LANG;
+  if (requested !== undefined && requested !== existing) {
+    if (explicit) {
+      throw new SyncLanguageConflictError(
+        `${fsmName}/${fsmVersion}'s sync logic is ${existing}, not ${requested}; one FSM version can't have two sync languages (SPEC-018). Generate it in ${existing}, or add the new design as a new FSM version.`,
+      );
+    }
+    logger.info(
+      "{fsm} keeps its sync language, {existing} (--lang {requested} applies to FSM versions not generated yet)",
+      { fsm: `${fsmName}/${fsmVersion}`, existing, requested },
+    );
+  }
+  return existing;
+}
+
+/**
+ * The one sync language a run asks for, or `undefined` for "the language on
+ * disk, else typescript". Throws on more than one: since SPEC-018 an FSM
+ * version has one sync language.
+ */
+export function requestedSyncLanguage(
+  langs: OperationLang[],
+): OperationLang | undefined {
+  const unique = [...new Set(langs)];
+  if (unique.length > 1) {
+    throw new SyncLanguageConflictError(
+      `generate-sync-logic takes one --lang, got ${
+        unique.join(", ")
+      }: one FSM version can't have two sync languages (SPEC-018). Generate each FSM version in its own language (single-file mode with --fsm-name/--fsm-version).`,
+    );
+  }
+  return unique[0];
+}
+
+/**
+ * Writes the sync-operation stubs for one already-parsed fsm.json into
+ * `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/`, in its one
+ * sync language (see {@linkcode resolveSyncLanguage}): an
+ * `<kind>/<name>/<name>.<ext>` stub per action, guard, delay and input
+ * mapper. For TypeScript and Python (the languages with an executor, see
+ * `SyncRegistryLang`) also that version's registry (see
  * {@linkcode writeSyncOperationRegistry}) and a copy of `fsm.json` itself
  * (re-serialized from the already-parsed `fsmData` via the same
  * `JSON.stringify(fsmData, null, 2) + "\n"` convention `generate-fsm-json.ts`
- * writes the original with), so that directory is self-contained (TypeScript
- * only, matching `generate-sync-logic`'s own current scope). The
- * `<fsmName>/<fsmVersion>` nesting is what lets multiple FSMs/versions share
- * one `writeRootAbsPath` without colliding. Shared by
- * {@linkcode generateSyncOperationLogicFromFolders} (one call per versioned
- * FSM folder it walks, `fsmName`/`fsmVersion` derived from that folder's own
- * path) and {@linkcode generateSyncOperationLogicFromFsmJson} (a single call
- * for one fsm.json, `fsmName`/`fsmVersion` caller-supplied since single-file
- * mode has no `<fsmName>/<fsmVersion>/fsm.json` folder structure to infer
- * them from). Mutates `tsFiles` in place so callers can batch-format
+ * writes the original with), so that directory is self-contained. Rust and Go
+ * get stubs only: their executors are SPEC-018 milestone 2. Returns the
+ * language used. Mutates `tsFiles` in place so callers can batch-format
  * everything written across a whole run (see {@linkcode formatTsFilesBestEffort}).
  */
 async function scaffoldSyncLogicForVersion(
@@ -57,122 +161,117 @@ async function scaffoldSyncLogicForVersion(
   fsmName: string,
   fsmVersion: string,
   fsmData: FsmMachineJson,
-  langs: OperationLang[],
+  lang: OperationLang,
   tsFiles: string[],
   /** The folder holding this fsm.json, where its input-mappers.json is (SPEC-013). */
   fsmJsonDirAbsPath?: string,
 ): Promise<void> {
-  const { actions, guards, delays, inputs } = extractFsmPluginRefs(fsmData);
+  const { actions, guards, delays: allDelays, inputs } = extractFsmPluginRefs(
+    fsmData,
+  );
   // xstate.raise / xstate.cancel are built-ins, not user code.
   const filteredActions = actions.filter((a) => !RAISE_CANCEL.has(a));
+  // A numeric `after` key (`after: { 1000: ... }`) is that many ms: the
+  // engine never calls a delay function for it (fsm-engine's
+  // resolveRaiseDelay), so it gets no stub or registration (#739).
+  const delays = allDelays.filter((d) => !LITERAL_DELAY_KEY.test(d));
   const absSyncWorkerRootPath = `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}`;
   const fsmVersionSubPath = `${fsmName}/${fsmVersion}`;
+  const kinds = [
+    ["actions", filteredActions],
+    ["guards", guards],
+    ["delays", delays],
+    ["inputs", inputs],
+  ] as const;
 
-  for (const lang of langs) {
-    await writeOperationModule(
-      absSyncWorkerRootPath,
-      lang,
-      "actions",
-      filteredActions,
-      fsmVersionSubPath,
-    );
-    await writeOperationModule(
-      absSyncWorkerRootPath,
-      lang,
-      "guards",
-      guards,
-      fsmVersionSubPath,
-    );
-    await writeOperationModule(
-      absSyncWorkerRootPath,
-      lang,
-      "delays",
-      delays,
-      fsmVersionSubPath,
-    );
-    const absVersionLangOutputPath =
-      `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}`;
-    // Input stubs (SPEC-013) are TypeScript only: the sync worker runs them.
-    // A new stub is pre-filled from its machine.ts function's source, read
-    // from the compile-time input-mappers.json next to fsm.json.
-    if (lang === "typescript" && inputs.length > 0) {
-      await writeOperationModule(
-        absSyncWorkerRootPath,
-        lang,
-        "inputs",
-        inputs,
-        fsmVersionSubPath,
-        fsmJsonDirAbsPath ? await readInputMappers(fsmJsonDirAbsPath) : {},
-      );
-      // A pre-filled stub carries the function's source as the loader printed
-      // it, so it goes through deno fmt with the rest of the run's files (a
-      // kept stub is skipped there).
-      for (const name of new Set(inputs)) {
-        const base = operationFileBaseName(name);
-        tsFiles.push(
-          `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}/inputs/${base}/${base}.ts`,
-        );
-      }
-    }
-    logger.info("Wrote {lang} action/guard/delay stubs in {path}", {
-      lang,
-      path: absVersionLangOutputPath,
-    });
-
-    if (lang === "typescript") {
-      const registryFile = await writeSyncOperationRegistry(
-        absVersionLangOutputPath,
-        fsmName,
-        fsmVersion,
-        lang,
-        filteredActions,
-        guards,
-        delays,
-        await fsmJsonDigest(fsmData as unknown as Json),
-        inputs,
-      );
-      tsFiles.push(registryFile);
-      logger.info("Wrote sync operation registry {file}", {
-        file: registryFile,
-      });
-
-      const fsmJsonCopyFile = `${absVersionLangOutputPath}/fsm.json`;
-      await writeOwnedFile(
-        fsmJsonCopyFile,
-        JSON.stringify(fsmData, null, 2) + "\n",
-        "generated",
-      );
-      logger.info("Wrote fsm.json copy {file}", { file: fsmJsonCopyFile });
+  if (lang === "python") {
+    for (const [kind, names] of kinds) {
+      assertPythonSyncOperationNames(kind, [...names]);
     }
   }
+  // Input stubs (SPEC-013) are pre-filled from machine.ts's input function
+  // (TypeScript) or carry it as a comment (other languages), read from the
+  // compile-time input-mappers.json next to fsm.json.
+  const mapperSources = inputs.length > 0 && fsmJsonDirAbsPath
+    ? await readInputMappers(fsmJsonDirAbsPath)
+    : {};
+  for (const [kind, names] of kinds) {
+    await writeOperationModule(
+      absSyncWorkerRootPath,
+      lang,
+      kind,
+      [...names],
+      fsmVersionSubPath,
+      kind === "inputs" ? mapperSources : {},
+    );
+  }
+  if (lang === "typescript") {
+    // A pre-filled stub carries the function's source as the loader printed
+    // it, so it goes through deno fmt with the rest of the run's files (a
+    // kept stub is skipped there).
+    for (const name of new Set(inputs)) {
+      const base = operationFileBaseName(name);
+      tsFiles.push(
+        `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}/inputs/${base}/${base}.ts`,
+      );
+    }
+  }
+  const absVersionLangOutputPath =
+    `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}`;
+  logger.info("Wrote {lang} sync operation stubs in {path}", {
+    lang,
+    path: absVersionLangOutputPath,
+  });
+
+  if (!isSyncRegistryLang(lang)) {
+    logger.info(
+      "No {lang} sync executor yet (SPEC-018 milestone 2): wrote the stubs only, no registry or entry point",
+      { lang },
+    );
+    return;
+  }
+
+  const registryFile = await writeSyncOperationRegistry(
+    absVersionLangOutputPath,
+    fsmName,
+    fsmVersion,
+    lang,
+    filteredActions,
+    guards,
+    delays,
+    await fsmJsonDigest(fsmData as unknown as Json),
+    inputs,
+  );
+  if (lang === "typescript") tsFiles.push(registryFile);
+  logger.info("Wrote sync operation registry {file}", { file: registryFile });
+
+  const fsmJsonCopyFile = `${absVersionLangOutputPath}/fsm.json`;
+  await writeOwnedFile(
+    fsmJsonCopyFile,
+    JSON.stringify(fsmData, null, 2) + "\n",
+    "generated",
+  );
+  logger.info("Wrote fsm.json copy {file}", { file: fsmJsonCopyFile });
 }
 
 /**
- * Refreshes the aggregate sync-operation registry
- * (`sync-operation-registry-aggregate.generated.ts`) at
- * `<writeRootAbsPath>/sync-worker/typescript/`, alongside every
- * `<fsmName>/<fsmVersion>/` {@linkcode scaffoldSyncLogicForVersion} wrote —
- * the sync-logic counterpart of `generate-async-operation-logic.ts`'s own
- * `writeAggregateArtifacts`. Shared by
- * {@linkcode generateSyncOperationLogicFromFolders} and
- * {@linkcode generateSyncOperationLogicFromFsmJson}, both of which call this
- * *after* their own `scaffoldSyncLogicForVersion` call(s) have already
- * written this run's per-version registries, and rebuilt from whatever's
- * actually on disk (see
- * {@linkcode writeAggregateSyncOperationRegistry}) rather than only the
- * group(s) this particular run touched. No-op when `typescript` isn't among
- * the requested `langs` (there's then nothing under
- * `sync-worker/typescript/` to aggregate). Mutates `tsFiles` in place, same
- * as {@linkcode scaffoldSyncLogicForVersion}.
+ * Refreshes each executor language's aggregate registry under
+ * `<writeRootAbsPath>/sync-worker/<lang>/` — TypeScript's
+ * `sync-operation-registry-aggregate.generated.ts` and Python's
+ * `sync_operation_registry_aggregate_generated.py` — combining every
+ * `<fsmName>/<fsmVersion>/` registry on disk in that language (see
+ * {@linkcode writeAggregateSyncOperationRegistry}), not only the versions
+ * this run touched. Shared by {@linkcode generateSyncOperationLogicFromFolders}
+ * and {@linkcode generateSyncOperationLogicFromFsmJson}, after their
+ * per-version scaffolding. A language with no versions on disk writes
+ * nothing.
  *
- * Once the aggregate itself exists, also (re)writes `run-sync-worker.ts` +
- * `deno.json` alongside it (see {@linkcode writeSyncWorkerRunner}) — a
- * minimal runnable entry point a generated project can `deno run` directly
- * to start its fsmlet, importing `@pgfsm/sync-worker` as a real npm
- * dependency. Skipped when there's no aggregate to import (nothing to run
- * yet). `projectName`, when given, becomes that `deno.json`'s own `name`
- * field (falls back to a random `sync-worker-<8 hex chars>` otherwise — see
- * {@linkcode writeSyncWorkerRunner}).
+ * Once a language's aggregate exists, also writes its entry points (see
+ * {@linkcode writeSyncWorkerRunner} and {@linkcode writePythonSyncExecutor}):
+ * TypeScript's `run-sync-executor.ts`, `run-sync-worker.ts` and `deno.json`;
+ * Python's `run_sync_executor.py` and `pyproject.toml`. `projectName`, when
+ * given, names the `deno.json` and `pyproject.toml` projects. Mutates
+ * `tsFiles` in place, same as {@linkcode scaffoldSyncLogicForVersion}.
  */
 async function writeSyncAggregateArtifacts(
   writeRootAbsPath: string,
@@ -181,50 +280,69 @@ async function writeSyncAggregateArtifacts(
 ): Promise<void> {
   const absSyncWorkerTypescriptDir =
     `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/typescript`;
-  const aggregateFile = await writeAggregateSyncOperationRegistry(
+  const tsAggregate = await writeAggregateSyncOperationRegistry(
     absSyncWorkerTypescriptDir,
+    false,
+    "typescript",
   );
-  if (aggregateFile) {
-    tsFiles.push(aggregateFile);
+  if (tsAggregate) {
+    tsFiles.push(tsAggregate);
     logger.info("Wrote aggregate sync operation registry {file}", {
-      file: aggregateFile,
+      file: tsAggregate,
     });
-
-    const { runFile, denoJsonFile } = await writeSyncWorkerRunner(
+    const { runFile, executorFile, denoJsonFile } = await writeSyncWorkerRunner(
       absSyncWorkerTypescriptDir,
       projectName,
     );
-    tsFiles.push(runFile);
-    logger.info("Wrote sync worker runner {runFile} and {denoJsonFile}", {
+    tsFiles.push(runFile, executorFile);
+    logger.info(
+      "Wrote {executorFile}, {runFile} and {denoJsonFile}",
+      { runFile, executorFile, denoJsonFile },
+    );
+  }
+
+  const absSyncWorkerPythonDir =
+    `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}/python`;
+  const pyAggregate = await writeAggregateSyncOperationRegistry(
+    absSyncWorkerPythonDir,
+    false,
+    "python",
+  );
+  if (pyAggregate) {
+    logger.info("Wrote aggregate sync operation registry {file}", {
+      file: pyAggregate,
+    });
+    const { runFile, pyprojectFile } = await writePythonSyncExecutor(
+      absSyncWorkerPythonDir,
+      projectName,
+    );
+    logger.info("Wrote {runFile} and {pyprojectFile}", {
       runFile,
-      denoJsonFile,
+      pyprojectFile,
     });
   }
 }
 
 /**
- * Scaffolds sync operation logic (actions / guards / delays) for every versioned
- * FSM under `folderPath`, in each of the requested `langs`, writing into
- * `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/` for each one
- * (the CLI passes `Deno.cwd()` for `writeRootAbsPath` — output is anchored at
- * wherever the command is invoked from, not at `folderPath`'s own location).
+ * Scaffolds sync operation logic (actions, guards, delays and input mappers)
+ * for every versioned FSM under `folderPath`, writing into
+ * `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/` (the CLI
+ * passes `Deno.cwd()` for `writeRootAbsPath` — output is anchored at wherever
+ * the command is invoked from, not at `folderPath`'s own location).
  * `fsmName`/`fsmVersion` are derived from each versioned FSM folder's own path
  * as {@linkcode eachVersionedFsmFolder} walks it.
  *
- * Unlike actors (which are routed by each invoke object's `asyncOperationLanguage`), sync
- * logic is generated in whatever language(s) the caller asks for — a machine's
- * actions/guards/delays can be implemented in `typescript`, `python`, `rust`, or
- * `go`.
+ * Each FSM version has one sync language (SPEC-018, #739). `langs` holds at
+ * most one: the language for versions not generated yet (default
+ * typescript). A version already on disk keeps its language, so rerunning
+ * over a project with mixed languages refreshes each version in its own (see
+ * {@linkcode resolveSyncLanguage}). More than one language throws
+ * {@linkcode SyncLanguageConflictError}, as does a version on disk in two.
  *
- * Once, at `<writeRootAbsPath>/sync-worker/typescript/`: refreshes the
- * aggregate sync-operation registry (see
- * {@linkcode writeSyncAggregateArtifacts}) combining every
- * `<fsmName>/<fsmVersion>`'s own registry into one
- * `SYNC_OPERATION_REGISTRATIONS` array a sync worker build imports.
- *
- * `projectName`, when given (the CLI's `--project-name`), becomes the
- * generated `run-sync-worker.ts`/`deno.json` pair's own `deno.json` `name`
- * field — see {@linkcode writeSyncAggregateArtifacts}.
+ * Then refreshes each executor language's aggregate registry and entry
+ * points (see {@linkcode writeSyncAggregateArtifacts}). `projectName`, when
+ * given (the CLI's `--project-name`), names the generated `deno.json` and
+ * `pyproject.toml` projects.
  */
 export async function generateSyncOperationLogicFromFolders(
   folderPath: string,
@@ -233,8 +351,9 @@ export async function generateSyncOperationLogicFromFolders(
   writeRootAbsPath: string,
   projectName?: string,
 ): Promise<void> {
-  logger.info("Scaffolding sync operation logic ({langs}) from {path}", {
-    langs: langs.join(", "),
+  const requested = requestedSyncLanguage(langs);
+  logger.info("Scaffolding sync operation logic ({lang}) from {path}", {
+    lang: requested ?? `on disk, else ${DEFAULT_SYNC_LANG}`,
     path: folderPath,
   });
 
@@ -246,12 +365,19 @@ export async function generateSyncOperationLogicFromFolders(
       const { fsmName, fsmVersion } = fsmIdentityFromVersionFolderPath(
         absFolderPath,
       );
+      const lang = await resolveSyncLanguage(
+        writeRootAbsPath,
+        fsmName,
+        fsmVersion,
+        requested,
+        false,
+      );
       await scaffoldSyncLogicForVersion(
         writeRootAbsPath,
         fsmName,
         fsmVersion,
         fsmData,
-        langs,
+        lang,
         tsFiles,
         absFolderPath,
       );
@@ -265,24 +391,20 @@ export async function generateSyncOperationLogicFromFolders(
 
 /**
  * Scaffolds sync operation logic for a single fsm.json file, for the CLI's
- * single-file `--folder` mode — used when the caller wants to target one
- * fsm.json directly instead of walking a plugin-root folder for every
- * versioned FSM under it. Unlike folder mode, there's no
- * `<fsmName>/<fsmVersion>/fsm.json` directory structure to infer identity
- * from, so `fsmName`/`fsmVersion` are caller-supplied (the CLI requires
- * `--fsm-name`/`--fsm-version` for this mode, mirroring
- * `validate-sync-operation`'s own single-file-mode flags). Writes into
- * `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/` (the CLI
- * passes `Deno.cwd()` for `writeRootAbsPath`), independent of both
- * `fsmJsonPath`'s own location and `fsmName`/`fsmVersion`'s.
+ * single-file `--folder` mode. There's no `<fsmName>/<fsmVersion>/fsm.json`
+ * directory structure to infer identity from, so `fsmName`/`fsmVersion` are
+ * caller-supplied (the CLI requires `--fsm-name`/`--fsm-version`). Writes
+ * into `<writeRootAbsPath>/sync-worker/<lang>/<fsmName>/<fsmVersion>/` (the CLI
+ * passes `Deno.cwd()` for `writeRootAbsPath`).
  *
- * Also refreshes the aggregate sync-operation registry (see
- * {@linkcode writeSyncAggregateArtifacts}), same as
- * {@linkcode generateSyncOperationLogicFromFolders} — rebuilt from whatever's
- * actually on disk under `sync-worker/typescript/`, so this run only needs to
- * have already scaffolded *this* fsm.json's own registry (above) first.
- * `projectName`, when given, becomes the generated `deno.json`'s own `name`
- * field — see {@linkcode writeSyncAggregateArtifacts}.
+ * `langs` holds at most one language (see
+ * {@linkcode generateSyncOperationLogicFromFolders}). Since this names one
+ * version, asking for a language other than the one its sync logic is
+ * already in throws {@linkcode SyncLanguageConflictError}; with none, the
+ * language on disk is used (else typescript).
+ *
+ * Also refreshes the aggregate registries and entry points (see
+ * {@linkcode writeSyncAggregateArtifacts}), rebuilt from whatever's on disk.
  */
 export async function generateSyncOperationLogicFromFsmJson(
   fsmJsonPath: string,
@@ -292,13 +414,17 @@ export async function generateSyncOperationLogicFromFsmJson(
   langs: OperationLang[],
   projectName?: string,
 ): Promise<void> {
+  const requested = requestedSyncLanguage(langs);
+  const lang = await resolveSyncLanguage(
+    writeRootAbsPath,
+    fsmName,
+    fsmVersion,
+    requested,
+    true,
+  );
   logger.info(
-    "Scaffolding sync operation logic ({langs}) from {path} into {writeRootAbsPath}",
-    {
-      langs: langs.join(", "),
-      path: fsmJsonPath,
-      writeRootAbsPath,
-    },
+    "Scaffolding sync operation logic ({lang}) from {path} into {writeRootAbsPath}",
+    { lang, path: fsmJsonPath, writeRootAbsPath },
   );
 
   const fsmData: FsmMachineJson = JSON.parse(
@@ -313,7 +439,7 @@ export async function generateSyncOperationLogicFromFsmJson(
     fsmName,
     fsmVersion,
     fsmData,
-    langs,
+    lang,
     tsFiles,
     absFsmJsonPath.substring(0, absFsmJsonPath.lastIndexOf("/")),
   );

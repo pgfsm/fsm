@@ -65,8 +65,11 @@ export function scaffoldWorkerProjects(
       true,
     );
     if (syncAggregate) tsFiles.push(syncAggregate);
-    const { runFile } = await writeSyncWorkerRunner(syncDir, projectName);
-    tsFiles.push(runFile);
+    const { runFile, executorFile } = await writeSyncWorkerRunner(
+      syncDir,
+      projectName,
+    );
+    tsFiles.push(runFile, executorFile);
 
     const actors = await collectRegisteredActorsFromAsyncWorkerDir(
       writeRootAbsPath,

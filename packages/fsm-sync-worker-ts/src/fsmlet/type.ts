@@ -95,4 +95,27 @@ export type SyncOperationRegistration = {
   syncOperationName: string;
   syncOperationLanguage: string;
   handler: (...args: unknown[]) => unknown;
+  /**
+   * The arguments `handler` takes. Absent: the in-process ones it has always
+   * taken (see `registration-operations.ts`). `"spec018"`: the sync
+   * executor's `(context, event, params, meta)` for every type, with `meta`
+   * a {@linkcode SyncOperationMeta} (SPEC-018, #739), so one stub runs both
+   * here and in a sync executor. Stubs generated since #739 declare it.
+   */
+  signature?: "spec018";
+};
+
+/**
+ * The fourth argument of a `signature: "spec018"` handler: the same as
+ * `@pgfsm/sync-worker-sdk`'s `SyncOperationMeta`. No database handle and no
+ * pgmq message, so the handler behaves the same in a sync executor.
+ */
+export type SyncOperationMeta = {
+  readonly fsmName: string;
+  readonly fsmVersion: string;
+  readonly instanceId: string;
+  readonly operationType: "action" | "guard" | "delay" | "input";
+  readonly operationName: string;
+  /** The SPEC-014 attempt of the step this call belongs to, from 1. */
+  readonly attempt: number;
 };

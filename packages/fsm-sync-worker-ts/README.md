@@ -34,6 +34,24 @@ await runFsmlet(
 );
 ```
 
+### Handler arguments
+
+A registration's `signature` says how its handler is called:
+
+| `signature` | action                                        | guard                                                | delay, input       |
+| ----------- | --------------------------------------------- | ---------------------------------------------------- | ------------------ |
+| `"spec018"` | `(context, event, params, meta)`              | same                                                 | same               |
+| absent      | `(context, params, { deps, queueName, msg })` | `(context, event, { params, deps, queueName, msg })` | `(context, event)` |
+
+`meta` is
+`{ fsmName, fsmVersion, instanceId, operationType, operationName,
+attempt }`
+(`SyncOperationMeta`), with no database handle and no pgmq message: exactly what
+a sync executor (`@pgfsm/sync-worker-sdk`) passes, so a `"spec018"` handler runs
+unchanged under `@pgfsm/sync-worker-gateway` too (SPEC-018). `@pgfsm/compiler`
+marks the stubs it generates with SPEC-018's signature this way; older stubs
+keep the in-process arguments. New in 0.8.
+
 ### When a guard, action, delay or input mapper throws
 
 The step is retried in place, with the same event and the instance as it was

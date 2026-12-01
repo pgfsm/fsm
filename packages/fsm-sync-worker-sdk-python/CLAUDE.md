@@ -111,6 +111,11 @@ No pytest-asyncio: each test runs `asyncio.run()`.
   (`tests/interop/fsmlet.ts`, the gateway's `SyncExecutorServer` from repository
   source under Deno). Skipped without `deno`; CI installs it.
 
+- `tests/test_generated_project.py` (#739): fsm-compiler-ts generates
+  `apps/fsm-core-example`'s FSMs as Python sync logic; the aggregate must
+  import, `SyncExecutor` must accept every registration and definition, and
+  every stub must take `(context, event, params, meta)`. Skipped without `deno`.
+
 CI: the `python-sync-worker-sdk` job in `ci.yml`.
 
 ## Releasing
