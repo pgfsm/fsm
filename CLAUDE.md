@@ -50,6 +50,7 @@ apps/
 test-apps/
   debug-only/              # @pgfsm/cli-generated worker project (sync + TS/Python/Rust/Go async), for debugging — see README.md
   e2e/                     # @pgfsm/cli-generated load project + tools/load.ts for SPEC-007's acceptance suite (#458) — see README.md
+  conformance/             # SPEC-018 conformance suite's sync logic, once in TypeScript and once in Python (#744) — see README.md
 packages/
   fsm-api-ts/             # REST API (Hono + Deno), @pgfsm/api, bin pgfsm-api, GHCR image + k8s manifests (SPEC-016) — see CLAUDE.md
   database-src/           # PostgreSQL migrations + Supabase config — see CLAUDE.md

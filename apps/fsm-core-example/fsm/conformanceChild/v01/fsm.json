@@ -1,0 +1,52 @@
+{
+  "id": "conformanceChild",
+  "key": "conformanceChild",
+  "type": "compound",
+  "initial": {
+    "target": [
+      "#conformanceChild.Done"
+    ],
+    "source": "#conformanceChild",
+    "actions": [],
+    "eventType": null
+  },
+  "history": false,
+  "states": {
+    "Done": {
+      "id": "conformanceChild.Done",
+      "key": "Done",
+      "type": "final",
+      "initial": {
+        "target": [],
+        "source": "#conformanceChild.Done",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [
+        {
+          "type": "recordInput"
+        }
+      ],
+      "exit": [],
+      "order": 1,
+      "invoke": [],
+      "tags": []
+    }
+  },
+  "on": {},
+  "transitions": [],
+  "entry": [],
+  "exit": [],
+  "order": -1,
+  "invoke": [],
+  "tags": [],
+  "context": {
+    "seed": null,
+    "n": 0,
+    "recorded": null
+  }
+}

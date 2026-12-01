@@ -536,6 +536,15 @@ jobs:
           PGFSM_SKIP_GO_TIDY: "1"
         run: deno test --allow-all fsm/spec014Error/v01/spec018-cli-journey-test.ts
 
+      # SPEC-018's cross-language conformance suite (#744): the same scenarios
+      # in-process, in the TypeScript executor and in the Python executor
+      # must leave the same rows. Needs uv (installed above).
+      - name: SPEC-018 conformance suite
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all conformance/conformance-test.ts
+
       # SPEC-007's process-level E2E (#458): the gateway CLI from source over
       # TLS with per-language tokens, test-apps/e2e's four workers as
       # subprocesses. Core flow, auth and token rotation, bounded connections,
