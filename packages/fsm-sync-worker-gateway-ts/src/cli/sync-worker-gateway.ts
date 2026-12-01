@@ -1,6 +1,7 @@
 // pgfsm-sync-worker-gateway: runs one sync worker gateway (SPEC-018) until
 // SIGINT or SIGTERM. Executors dial its Unix socket; see README.
 import { parseArgs } from "@std/cli/parse-args";
+import dotenv from "dotenv";
 import { getLogger } from "@logtape/logtape";
 import { CATEGORY, configureLogging, isTerminal } from "@pgfsm/logging";
 import {
@@ -8,14 +9,24 @@ import {
   DEFAULT_SYNC_OPERATION_DEADLINE_MS,
   runSyncWorkerGateway,
 } from "../gateway.ts";
+import {
+  DEFAULT_SYNC_EXECUTOR_SOCKET_PATH,
+  type GatewaySettings,
+  resolveSettings,
+  SettingsError,
+} from "./settings.ts";
 
 const USAGE =
-  `Usage: pgfsm-sync-worker-gateway --socket <path> --languages <a,b> [options]
+  `Usage: pgfsm-sync-worker-gateway (--languages <a,b> | --languages-file <path>) [options]
 
-Runs an fsmlet whose sync operations run in executors that dial --socket.
+Runs an fsmlet whose sync operations run in executors that dial its Unix
+socket (SPEC-018). Reads .env from the working directory.
 
-  -s, --socket <path>          Unix socket executors dial (created 0600)
   -l, --languages <list>       Sync languages to accept, e.g. typescript,python
+      --languages-file <path>  A JSON array of them instead, e.g. a project's
+                               sync-worker/sync-executor-languages.json
+  -s, --socket <path>          Unix socket executors dial, created 0600 (default:
+                               $PGFSM_SYNC_EXECUTOR_SOCKET, else ${DEFAULT_SYNC_EXECUTOR_SOCKET_PATH})
   -d, --db-url <url>           Database URL (default: $DATABASE_URL)
       --fsmlet-id <uuid>       This gateway's fsmlet id (default: random)
       --max-concurrency <n>    Instances run at once (default 8)
@@ -27,6 +38,7 @@ const args = parseArgs(Deno.args, {
   string: [
     "socket",
     "languages",
+    "languages-file",
     "db-url",
     "fsmlet-id",
     "max-concurrency",
@@ -53,11 +65,20 @@ const int = (name: string, value: string | undefined) => {
   return n;
 };
 
-const socketPath = args.socket ?? fail("--socket is required");
-const languages = (args.languages ?? fail("--languages is required"))
-  .split(",").map((l) => l.trim()).filter(Boolean);
-const connectionString = args["db-url"] ?? Deno.env.get("DATABASE_URL") ??
-  fail("--db-url or DATABASE_URL is required");
+dotenv.config({ path: ".env" });
+
+let settings: GatewaySettings;
+try {
+  settings = resolveSettings(
+    args,
+    (name) => Deno.env.get(name),
+    (path) => Deno.readTextFileSync(path),
+  );
+} catch (error) {
+  if (!(error instanceof SettingsError)) throw error;
+  fail(error.message);
+}
+const { socketPath, languages, connectionString } = settings!;
 
 await configureLogging({
   levels: {

@@ -7,10 +7,10 @@ import {
   formatTsFilesBestEffort,
   goModTidyManyBestEffort,
   SUPPORTED_OPERATION_LANGS,
-  syncExecutorLanguagesOnDisk,
   writeAggregateActorsRegistry,
   writeAggregateGoRegistry,
   writeAggregateSyncOperationRegistry,
+  writeSyncExecutorLanguages,
   writeSyncWorkerRunner,
   writeWorkerSdk,
 } from "./operation-logic-scaffold.ts";
@@ -66,13 +66,13 @@ export function scaffoldWorkerProjects(
       true,
     );
     if (syncAggregate) tsFiles.push(syncAggregate);
-    const { runFile, executorFile, gatewayFile, languagesFile } =
-      await writeSyncWorkerRunner(
-        syncDir,
-        projectName,
-        await syncExecutorLanguagesOnDisk(`${writeRootAbsPath}/sync-worker`),
-      );
-    tsFiles.push(runFile, executorFile, gatewayFile, languagesFile);
+    const { runFile, executorFile } = await writeSyncWorkerRunner(
+      syncDir,
+      projectName,
+    );
+    tsFiles.push(runFile, executorFile);
+    // What `npm run sync-gateway` accepts (#762); empty until an FSM is added.
+    await writeSyncExecutorLanguages(`${writeRootAbsPath}/sync-worker`);
 
     const actors = await collectRegisteredActorsFromAsyncWorkerDir(
       writeRootAbsPath,

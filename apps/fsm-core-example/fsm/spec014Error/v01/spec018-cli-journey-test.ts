@@ -6,9 +6,11 @@
 // - the CLI (packages/fsm-cli-ts) creates the project with --sync-lang;
 // - debug-only's implementations go into the generated stubs (TypeScript as
 //   is, ported to Python);
-// - the generated sync-worker/typescript/run-sync-gateway.ts (the fsmlet) and
-//   that language's generated executor run as their own processes, dialing
-//   one Unix socket. Deno runs them with this app's deno.json (--config), so
+// - the fsmlet runs as the project's `npm run sync-gateway` runs it (#762):
+//   the pgfsm-sync-worker-gateway CLI, here from repository source, with the
+//   arguments of that generated script, from the project's root;
+// - that language's generated executor runs as its own process, dialing the
+//   same Unix socket. Deno runs it with this app's deno.json (--config), so
 //   @pgfsm/* resolve to repository source through the workspace (none is on
 //   npm yet), and Python runs with pgfsm-sync-worker-sdk's own uv
 //   environment.
@@ -35,6 +37,10 @@ const DEBUG_ONLY = `${REPO}test-apps/debug-only`;
 // The generated entry points run with this config, a workspace member's, so
 // @pgfsm/* resolve to source rather than the project's npm pins.
 const CONFIG = `${REPO}apps/fsm-core-example/deno.json`;
+// The gateway CLI from source, with its own package's config.
+const GATEWAY_CLI =
+  `${REPO}packages/fsm-sync-worker-gateway-ts/src/cli/sync-worker-gateway.ts`;
+const GATEWAY_CONFIG = `${REPO}packages/fsm-sync-worker-gateway-ts/deno.json`;
 // Inside the workspace (gitignored).
 const FIXTURES = `${REPO}apps/fsm-core-example/.test-fixtures`;
 const PARENT = "spec014Error";
@@ -256,11 +262,24 @@ async function runProject(
     PGFSM_SYNC_EXECUTOR_ID: `spec018-cli-${lang}`,
   };
   const ts = `${project}/sync-worker/typescript`;
+  // `npm run sync-gateway`'s arguments, after `-- pgfsm-sync-worker-gateway`.
+  const script: string = JSON.parse(
+    await Deno.readTextFile(`${project}/package.json`),
+  ).scripts["sync-gateway"];
+  const marker = " -- pgfsm-sync-worker-gateway ";
+  assertEquals(script.includes(marker), true, script);
   const gateway = spawn(
     "gateway",
     Deno.execPath(),
-    ["run", "--allow-all", "--config", CONFIG, "run-sync-gateway.ts"],
-    ts,
+    [
+      "run",
+      "--allow-all",
+      "--config",
+      GATEWAY_CONFIG,
+      GATEWAY_CLI,
+      ...script.slice(script.indexOf(marker) + marker.length).split(" "),
+    ],
+    project,
     env,
   );
   const executor = lang === "typescript"

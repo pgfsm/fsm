@@ -125,8 +125,9 @@ with no error. CI runs it after SPEC-014's journey test, in the same job.
 `spec014Error/v01/spec018-cli-journey-test.ts` checks that a project made by
 `@pgfsm/cli create --sync-lang typescript|python` runs in executor mode: from
 `spec014Error` and `spec014Child`, with debug-only's implementations in its
-stubs (TypeScript copied, Python ported), it starts the generated
-`run-sync-gateway.ts` and that language's generated executor as processes on one
+stubs (TypeScript copied, Python ported), it starts the fsmlet as the project's
+`npm run sync-gateway` would (the gateway CLI from source, with that script's
+arguments, #762) and that language's generated executor, as processes on one
 socket, then FLAKY + NEXT reach `Ordered` and START_CHILD reaches `ChildFailed`.
 Projects live under this app's `.test-fixtures/` (gitignored) and run with
 `--config` this app's `deno.json`, so `@pgfsm/*` resolve to source; that's also

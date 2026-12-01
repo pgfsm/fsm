@@ -49,7 +49,7 @@ npm run api          # the pgfsm API, with its admin routes (local)
 npm run api:key      # once per database: prints the first admin key; put it in .env as PGFSM_API_KEY
 npm run db:load      # every deploy: loads fsm/ through the API (before the fsmlet)
 npm run gateway      # Activity Gateway; async workers connect to it
-cd sync-worker/typescript && deno task gateway     # the fsmlet (SPEC-018)
+npm run sync-gateway # the fsmlet (SPEC-018): drives instances; executors connect to it
 cd sync-worker/typescript && deno task executor    # TypeScript sync operations
 cd async-worker/typescript && deno task start
 cd async-worker/python && uv run run_async_worker.py start
@@ -57,17 +57,17 @@ cd async-worker/rust && cargo run --release -- start
 cd async-worker/go && go run . start
 ```
 
-The fsmlet (`deno task gateway`) runs no sync operation itself: each FSM
+The fsmlet (`npm run sync-gateway`) runs no sync operation itself: each FSM
 version's operations run in its language's executor, which dials the fsmlet's
 Unix socket (`PGFSM_SYNC_EXECUTOR_SOCKET`). This project's sync logic is all
 TypeScript, so it can also run `deno task dev` instead of both: the in-process
 fsmlet, which calls the same stubs itself.
 
-`deno task gateway` and `deno task executor` install
+`npm run sync-gateway` and `deno task executor` install
 `@pgfsm/sync-worker-gateway` and `@pgfsm/sync-worker-sdk` from npm, which aren't
 published yet. Until they are, executor mode runs from source in
 `apps/fsm-core-example/fsm/spec014Error/v01/spec018-cli-journey-test.ts` (a
-project made by `@pgfsm/cli`, with its generated gateway and executors).
+project made by `@pgfsm/cli`, with its gateway and executors).
 
 ## API keys
 

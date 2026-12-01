@@ -41,3 +41,4 @@ export {
   type LicenseNotice,
   licenseNotice,
 } from "./license.ts";
+export { DEFAULT_SYNC_EXECUTOR_SOCKET_PATH } from "./cli/settings.ts";

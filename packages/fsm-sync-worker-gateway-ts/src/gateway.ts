@@ -231,8 +231,8 @@ export async function startSyncWorkerGateway(
     "Sync worker gateway {fsmletId} listening on {socketPath} for {languages} executors",
     { fsmletId, socketPath, languages: languages.join(", ") },
   );
-  // AGPL-3.0 §13 (#761): every entry point starts here, the CLI and a
-  // project's generated run-sync-gateway.ts alike.
+  // AGPL-3.0 §13 (#761): every entry point starts here, the CLI and any
+  // library caller alike.
   const notice = licenseNotice(Deno.env.get("PGFSM_SOURCE_URL"));
   logger.info(
     "@pgfsm/sync-worker-gateway: licence {license}, source {source}",
