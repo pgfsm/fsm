@@ -8,6 +8,7 @@ npx @pgfsm/cli create my-app ./fsm                                   # a folder 
 npx @pgfsm/cli create my-app ./checkout.json -N checkout -V v01      # one fsm.json
 npx @pgfsm/cli create my-app ./machine.ts -N checkout -V v01         # one XState machine.ts
 npx @pgfsm/cli create my-app                                         # empty; add FSMs later
+npx @pgfsm/cli create my-app ./fsm --sync-lang python                # sync logic in Python
 
 cd my-app
 npx @pgfsm/cli add ../designs/payment/machine.ts -N payment -V v01
@@ -25,7 +26,9 @@ my-app/
 ├── db/                     # its Postgres image: postgres:16 + pg_cron + pgmq + fsm_core's install SQL
 ├── deno.json               # maps xstate, so machine.ts files compile
 ├── fsm/<name>/<vNN>/       # compiled fsm.json (+ xstate-fsm.json)
-├── sync-worker/typescript/ # actions, guards, delays — a runnable Deno project
+├── sync-worker/
+│   ├── typescript/         # the fsmlet (deno task gateway) and TypeScript sync logic + executor
+│   └── python/             # Python sync logic + executor, once an FSM uses it
 └── async-worker/
     ├── typescript/         # actors, one runnable project per language —
     ├── python/             # all four are created up front, empty until an
@@ -47,17 +50,28 @@ own `<fsmName>/<vNN>/` folders; otherwise you're asked (or, with `--no-input` or
 outside a terminal, told which flag to pass). They're never guessed from an
 arbitrary path.
 
+An FSM version's sync logic (actions, guards, delays, input mappers) is in one
+language: `--sync-lang typescript` (the default) or `python`, chosen when it's
+first added. It keeps that language afterwards: `add --force` regenerates it in
+the same one, and asking for another is an error (add the design as a new
+version instead). The project's fsmlet, `sync-worker/typescript/`'s
+`deno task gateway` (`@pgfsm/sync-worker-gateway`), runs no sync operation
+itself; each language's executor (`deno task executor`,
+`uv run run_sync_executor.py`) dials it over a Unix socket and runs them
+(SPEC-018). The project's README lists the commands.
+
 Common options: `--dry-run` shows the plan without writing anything, `-C <dir>`
 uses a specific project instead of searching upward, `--verbose` shows the
 compiler's own progress.
 
 ## Your code is never overwritten
 
-Stub files — actions, guards, delays, actors — and each worker's entry file and
-`deno.json`/`pyproject.toml`/`Cargo.toml` are yours once created. `add` (with or
-without `--force`) only rewrites compiler-owned files (registries, manifests,
-`fsm.json`, the Go worker module). When an FSM gains an action your existing
-stub file doesn't define, the output lists the names to add.
+Stub files — actions, guards, delays, input mappers, actors — and each worker's
+entry file and `deno.json`/`pyproject.toml`/`Cargo.toml` are yours once created.
+`add` (with or without `--force`) only rewrites compiler-owned files
+(registries, manifests, `fsm.json`, the Go worker module). When an FSM gains an
+action your existing stub file doesn't define, the output lists the names to
+add.
 
 Every run ends with a summary per area: `+` created, `~` regenerated, `=` kept.
 

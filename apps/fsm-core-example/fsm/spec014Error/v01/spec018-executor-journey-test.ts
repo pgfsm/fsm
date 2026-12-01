@@ -9,10 +9,10 @@
 // SPEC-018's transport rule: an executor that restarts within the grace
 // period costs no attempt.
 //
-// spec014FlakyOnce, as generated, keys its "failed once" memory on the pgmq
-// message, which an executor doesn't get (SPEC-018, section 2). Here it's
-// replaced by a handler that fails on meta.attempt 1, so the step also
-// checks that the attempt reaches the executor.
+// spec014FlakyOnce fails on meta.attempt 1, so the first step also checks that
+// the attempt reaches the executor. The stubs take SPEC-018's arguments
+// (signature "spec018"), so spec014-journey-test.ts runs the same ones
+// in-process.
 
 import { assert, assertEquals } from "@std/assert";
 // @ts-types="@types/pg"
@@ -23,10 +23,7 @@ import {
   startSyncWorkerGateway,
   type SyncWorkerGatewayHandle,
 } from "@pgfsm/sync-worker-gateway";
-import {
-  SyncExecutor,
-  type SyncOperationRegistration,
-} from "@pgfsm/sync-worker-sdk";
+import { SyncExecutor } from "@pgfsm/sync-worker-sdk";
 import {
   createFsmInstanceFromName,
   type DBDeps,
@@ -55,27 +52,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isSpec014 = (d: { fsmName: string; fsmVersion: string }) =>
   (d.fsmName === PARENT || d.fsmName === CHILD) && d.fsmVersion === VERSION;
 
-/** The generated registrations, with spec014FlakyOnce failing on attempt 1. */
-const REGISTRATIONS: SyncOperationRegistration[] = SYNC_OPERATION_REGISTRATIONS
-  .filter(isSpec014)
-  .map((r) =>
-    r.syncOperationName === "spec014FlakyOnce"
-      ? {
-        ...r,
-        handler: (
-          _context: unknown,
-          _event: unknown,
-          _params: unknown,
-          meta: { attempt: number },
-        ) => {
-          if (meta.attempt === 1) {
-            throw new Error("spec014FlakyOnce: failing the first attempt");
-          }
-          return true;
-        },
-      }
-      : r
-  );
+const REGISTRATIONS = SYNC_OPERATION_REGISTRATIONS.filter(isSpec014);
 
 function startExecutor(socketPath: string) {
   const executor = new SyncExecutor(

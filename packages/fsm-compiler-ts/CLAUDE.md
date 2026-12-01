@@ -838,6 +838,29 @@ both entry points against the SDKs from source;
 same in Python (imports the aggregate, builds a `SyncExecutor`, calls every
 stub).
 
+## The fsmlet entry: `run-sync-gateway.ts` (SPEC-018, #740)
+
+`writeSyncWorkerRunner` also writes, in `sync-worker/typescript/`:
+
+- `run-sync-gateway.ts` (scaffolded, `deno task gateway`): runs
+  `@pgfsm/sync-worker-gateway`'s `runSyncWorkerGateway` on
+  `PGFSM_SYNC_EXECUTOR_SOCKET` (default `DEFAULT_SYNC_EXECUTOR_SOCKET_PATH`, the
+  same as the executors'), exiting with an error while no language has FSM
+  versions;
+- `sync-executor-languages.generated.ts` (generated, rewritten every run):
+  `SYNC_EXECUTOR_LANGUAGES`, the executor languages with at least one FSM
+  version's registry on disk (`syncExecutorLanguagesOnDisk`), typed
+  `readonly ("typescript" | "python")[]` (not `as const`: the entry's empty
+  check must type-check).
+
+`deno.json` gains `@pgfsm/sync-worker-gateway@^0.1.0` (a `requiredNames` entry)
+and a `gateway` task. The TypeScript project is written whenever any executor
+language has versions, so a Python-only project gets the fsmlet there, with an
+empty TypeScript aggregate for the other entry points. `scaffoldWorkerProjects`
+(`@pgfsm/cli create`) writes them too, languages read from disk.
+`test/generated-executor-entry.test.ts` `deno check`s `run-sync-gateway.ts` with
+the others.
+
 ## npm publish (`deno task build:npm`)
 
 `scripts/build-npm.ts` builds the npm package via `@deno/dnt`, not `deno pack`

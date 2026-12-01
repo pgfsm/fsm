@@ -1,6 +1,13 @@
 // Library API behind the `pgfsm` CLI (SPEC-004). The CLI in src/cli/pgfsm.ts
 // is the supported entry point; these are exported for scripting and tests.
-export { addFsm, FsmExistsError, MachineImportError } from "./commands/add.ts";
+export {
+  addFsm,
+  FsmExistsError,
+  isSyncLang,
+  MachineImportError,
+  SYNC_LANGS,
+} from "./commands/add.ts";
+export type { SyncLang } from "./commands/add.ts";
 export {
   checkCreateTarget,
   checkProjectName,

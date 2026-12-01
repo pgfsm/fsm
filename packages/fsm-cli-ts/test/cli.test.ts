@@ -396,6 +396,127 @@ Deno.test("add --force after the source gains a guard creates its stub and impor
   );
 });
 
+// --- One sync language per FSM version, executor mode (SPEC-018, #740) ---
+
+/** The languages in sync-executor-languages.generated.ts's array. */
+const languagesOf = async (project: string) => {
+  const text = await Deno.readTextFile(
+    join(
+      project,
+      "sync-worker/typescript/sync-executor-languages.generated.ts",
+    ),
+  );
+  return [...text.slice(text.lastIndexOf("= [")).matchAll(/"(\w+)"/g)].map(
+    (m) => m[1],
+  );
+};
+
+Deno.test("create --sync-lang python writes Python sync logic and the fsmlet that accepts its executor", async () => {
+  const project = join(ROOT, "py-project");
+  const r = await pgfsm([
+    "create",
+    project,
+    join(DESIGNS, "credit.json"),
+    "-N",
+    "credit",
+    "-V",
+    "v01",
+    "--sync-lang",
+    "python",
+  ]);
+  assertEquals(r.code, 0, r.out);
+  const py = join(project, "sync-worker/python");
+  for (
+    const file of [
+      "credit/v01/sync_operation_registry_generated.py",
+      "sync_operation_registry_aggregate_generated.py",
+      "run_sync_executor.py",
+      "pyproject.toml",
+    ]
+  ) {
+    assert(await exists(join(py, file)), file);
+  }
+  assertEquals(
+    await exists(join(project, "sync-worker/typescript/credit")),
+    false,
+  );
+  // The fsmlet lives in the TypeScript project, accepting Python executors.
+  const ts = join(project, "sync-worker/typescript");
+  assert(await exists(join(ts, "run-sync-gateway.ts")));
+  assertEquals(await languagesOf(project), ["python"]);
+  const denoJson = await readJson(join(ts, "deno.json"));
+  assertEquals(
+    denoJson.tasks.gateway,
+    "deno run --allow-all run-sync-gateway.ts",
+  );
+  assertStringIncludes(
+    denoJson.imports["@pgfsm/sync-worker-gateway"],
+    "npm:@pgfsm/sync-worker-gateway@",
+  );
+  const readme = await Deno.readTextFile(join(project, "README.md"));
+  assertStringIncludes(readme, "deno task gateway");
+  assertStringIncludes(readme, "uv run run_sync_executor.py");
+
+  // A TypeScript FSM next to it: the fsmlet now accepts both languages.
+  const added = await pgfsm(
+    ["add", join(DESIGNS, "tree")],
+    project,
+  );
+  assertEquals(added.code, 0, added.out);
+  assert(
+    await exists(join(ts, "loan/v01/sync-operation-registry.generated.ts")),
+  );
+  assertEquals(await languagesOf(project), ["python", "typescript"]);
+
+  // credit/v01 is Python: asking for TypeScript is refused, naming it.
+  const conflict = await pgfsm(
+    [
+      "add",
+      join(DESIGNS, "credit.json"),
+      "-N",
+      "credit",
+      "-V",
+      "v01",
+      "--force",
+      "--sync-lang",
+      "typescript",
+    ],
+    project,
+  );
+  assertEquals(conflict.code, 1, conflict.out);
+  assertStringIncludes(conflict.out, "credit/v01's sync logic is python");
+  // Without --sync-lang it stays Python.
+  const again = await pgfsm(
+    [
+      "add",
+      join(DESIGNS, "credit.json"),
+      "-N",
+      "credit",
+      "-V",
+      "v01",
+      "--force",
+    ],
+    project,
+  );
+  assertEquals(again.code, 0, again.out);
+  assertEquals(
+    await exists(join(project, "sync-worker/typescript/credit")),
+    false,
+  );
+});
+
+Deno.test("--sync-lang rejects a language without an executor", async () => {
+  const r = await pgfsm([
+    "create",
+    join(ROOT, "rust-project"),
+    "--sync-lang",
+    "rust",
+  ]);
+  assertEquals(r.code, 2, r.out);
+  assertStringIncludes(r.out, "SPEC-018 milestone 2");
+  assertEquals(await exists(join(ROOT, "rust-project")), false);
+});
+
 Deno.test("no command is a usage error; --help is not", async () => {
   const none = await pgfsm([], APP);
   assertEquals(none.code, 2);

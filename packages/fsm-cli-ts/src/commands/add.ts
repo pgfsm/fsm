@@ -11,6 +11,17 @@ import type { ResolvedSource } from "../source.ts";
 export class FsmExistsError extends Error {}
 
 /**
+ * The sync languages a project's FSM versions can be generated in: the ones
+ * with a sync executor (SPEC-018). Rust and Go executors are milestone 2.
+ */
+export const SYNC_LANGS = ["typescript", "python"] as const;
+export type SyncLang = typeof SYNC_LANGS[number];
+
+export function isSyncLang(value: string): value is SyncLang {
+  return (SYNC_LANGS as readonly string[]).includes(value);
+}
+
+/**
  * A machine.ts is compiled where it lives (never copied, #376), so its bare
  * imports must resolve: under Deno through the working directory's config
  * (the project's deno.json maps xstate), under the npm/npx build through the
@@ -63,7 +74,7 @@ async function nextFreeVersion(root: string, name: string): Promise<string> {
 
 /**
  * Compiles/copies one FSM version into `fsm/<name>/<version>/` and scaffolds
- * its stubs in the worker projects, via the compiler's single-file
+ * its stubs in the worker projects (sync logic in `opts.syncLang`), via the compiler's single-file
  * `generateAll` in `generated-only` mode -- existing stubs and entry files
  * are never overwritten. An existing `fsm/<name>/<version>/` is refused
  * unless `force`, so a typo'd name/version or a clashing design can't replace
@@ -73,7 +84,17 @@ async function nextFreeVersion(root: string, name: string): Promise<string> {
 export async function addFsm(
   root: string,
   source: ResolvedSource,
-  opts: { force?: boolean; report: WriteReport },
+  opts: {
+    force?: boolean;
+    report: WriteReport;
+    /**
+     * The sync language for a version not generated yet (SPEC-018, #740).
+     * Unset: the language its sync logic is already in, else typescript. A
+     * version already in another language is refused
+     * (`SyncLanguageConflictError`).
+     */
+    syncLang?: SyncLang;
+  },
 ): Promise<void> {
   const target = join(root, FSM_DIR_NAME, source.name, source.version);
   const inPlace = source.path === join(target, source.kind);
@@ -91,6 +112,7 @@ export async function addFsm(
       fsmName: source.name,
       fsmVersion: source.version,
       force: opts.force,
+      langs: opts.syncLang ? [opts.syncLang] : [],
       overwrite: "generated-only",
       onFileWrite: opts.report.onFileWrite,
     });

@@ -14,7 +14,7 @@ import {
   FSM_CORE_VERSION,
   GATEWAY_VERSION,
 } from "../tool-versions.ts";
-import { addFsm } from "./add.ts";
+import { addFsm, type SyncLang } from "./add.ts";
 
 export class CreateError extends Error {}
 
@@ -125,8 +125,9 @@ function rootDenoJson(): string {
 // .env in the directory they run in; .env itself is gitignored.
 const ENV_EXAMPLE =
   `# Copy to .env (gitignored). Each tool reads .env from the directory it runs
-# in: here for npm run api, api:key, db:load and gateway; the sync worker
-# runs in sync-worker/typescript/, so copy it there too (or export the vars).
+# in: here for npm run api, api:key, db:load and gateway; the fsmlet and the
+# sync executors run in sync-worker/<lang>/, so copy it there too (or export
+# the vars).
 
 # The database, with fsm_core installed: the API, the gateway and the workers
 # read it. Locally its owner works for all of them.
@@ -141,6 +142,11 @@ PGFSM_URL=http://localhost:9999/api/v1
 # The Activity Gateway (docker compose's gateway service), which the async
 # workers connect to: plaintext TCP, for local use only.
 PGFSM_GATEWAY_ADDRESS=http://127.0.0.1:7443
+
+# The fsmlet's Unix socket (SPEC-018): \`deno task gateway\` listens on it and
+# each sync executor dials it. This is the default; set it to run several
+# projects at once.
+# PGFSM_SYNC_EXECUTOR_SOCKET=/tmp/pgfsm-sync-worker-gateway.sock
 `;
 
 /** A Compose project name: lowercase letters, digits, - and _ only. */
@@ -301,12 +307,17 @@ function readme(name: string): string {
 A pgfsm project, created by \`@pgfsm/cli\`.
 
 - \`fsm/<name>/<version>/\`: compiled FSM definitions (\`fsm.json\`).
-- \`sync-worker/typescript/\`: actions, guards and delays.
+- \`sync-worker/typescript/\`: the fsmlet that drives instances, plus the
+  actions, guards, delays and input mappers of FSM versions in TypeScript.
+- \`sync-worker/python/\`: those of FSM versions in Python (\`--sync-lang
+  python\`), once there are any.
 - \`async-worker/{typescript,python,rust,go}/\`: actors, one project per language.
 
 Stub files under the worker folders are yours to implement. Each action,
-guard, delay and actor has its own, e.g.
-\`sync-worker/typescript/<name>/<version>/guards/<guard>/<guard>.ts\`.
+guard, delay, input mapper and actor has its own, e.g.
+\`sync-worker/typescript/<name>/<version>/guards/<guard>/<guard>.ts\`. Sync
+operations get \`(context, event, params, meta)\` and return a value; they
+don't touch the database (do I/O in an invoked actor).
 Re-running \`add\` never overwrites them, and creates a new stub for each
 operation an FSM gains. Code shared by several operations can go in a sibling
 module such as \`guards/_shared.ts\`.
@@ -318,6 +329,10 @@ npm run fsm:add -- path/to/machine.ts --fsm-name checkout --fsm-version v01
 npm run fsm:add -- path/to/fsm.json
 npm run fsm:add -- path/to/folder/   # <fsmName>/<vNN>/{machine.ts|fsm.json}
 \`\`\`
+
+An FSM version's sync logic is in one language, chosen when it's added:
+\`--sync-lang python\` for Python (TypeScript by default). It keeps that
+language; for another, add the design as a new version.
 
 After editing a \`machine.ts\` or \`fsm.json\`, regenerate that FSM with the
 same command plus \`--force\` (your stubs are kept):
@@ -336,21 +351,33 @@ holds a different definition than the one it was generated from.
 \`docker-compose.yml\` runs Postgres with fsm_core installed (and its pg_cron
 scheduler job), the pgfsm API and the Activity Gateway; your workers run on the
 host. You need Docker, not Supabase. Copy \`.env.example\` to \`.env\` (it's
-gitignored), here and in \`sync-worker/typescript/\`: every command below reads
-it from the directory it runs in.
+gitignored), here and in \`sync-worker/typescript/\` (and
+\`sync-worker/python/\`): every command below reads it from the directory it
+runs in.
 
 \`\`\`bash
 docker compose up -d --build --wait   # first time: builds the Postgres image (db/)
 npm run api:key      # once per database: prints the first admin key; put it in .env as PGFSM_API_KEY
-npm run db:load      # every deploy: loads fsm/ through the API (before the sync worker)
-cd sync-worker/typescript && deno task dev
+npm run db:load      # every deploy: loads fsm/ through the API (before the fsmlet)
+cd sync-worker/typescript && deno task gateway     # the fsmlet (SPEC-018)
+cd sync-worker/typescript && deno task executor    # TypeScript sync operations
+cd sync-worker/python && uv run run_sync_executor.py   # Python sync operations
 cd async-worker/typescript && deno task start
 cd async-worker/python && uv run run_async_worker.py start
 cd async-worker/rust && cargo run --release -- start
 cd async-worker/go && go run . start
 \`\`\`
 
-The async workers reach the gateway through \`PGFSM_GATEWAY_ADDRESS\`.
+The fsmlet (\`deno task gateway\`) runs no sync operation itself: each FSM
+version's operations run in its language's executor, which dials the fsmlet's
+Unix socket (\`PGFSM_SYNC_EXECUTOR_SOCKET\`), so they run on the same host. Run
+one executor per language your FSMs use; an FSM version is served once its
+executor has registered. A TypeScript-only project can instead run
+\`deno task dev\`: the in-process fsmlet, which calls the TypeScript
+operations itself.
+
+The async workers reach the Activity Gateway through
+\`PGFSM_GATEWAY_ADDRESS\`.
 \`docker compose down\` stops the stack; \`down -v\` also deletes the database.
 \`db/Dockerfile\` downloads fsm_core's install SQL from its GitHub release; to
 build offline, put \`fsm_core--<version>.sql\` in \`db/\` first.
@@ -377,6 +404,8 @@ export interface CreateOptions {
   toolVersion: string;
   sources: ResolvedSource[];
   report: WriteReport;
+  /** The sync language of `sources` (SPEC-018); default typescript. */
+  syncLang?: SyncLang;
 }
 
 /**
@@ -430,7 +459,7 @@ export async function createProject(
   });
 
   for (const source of opts.sources) {
-    await addFsm(dir, source, { report });
+    await addFsm(dir, source, { report, syncLang: opts.syncLang });
   }
   return config;
 }

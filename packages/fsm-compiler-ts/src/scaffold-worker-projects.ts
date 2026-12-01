@@ -7,6 +7,7 @@ import {
   formatTsFilesBestEffort,
   goModTidyManyBestEffort,
   SUPPORTED_OPERATION_LANGS,
+  syncExecutorLanguagesOnDisk,
   writeAggregateActorsRegistry,
   writeAggregateGoRegistry,
   writeAggregateSyncOperationRegistry,
@@ -65,11 +66,13 @@ export function scaffoldWorkerProjects(
       true,
     );
     if (syncAggregate) tsFiles.push(syncAggregate);
-    const { runFile, executorFile } = await writeSyncWorkerRunner(
-      syncDir,
-      projectName,
-    );
-    tsFiles.push(runFile, executorFile);
+    const { runFile, executorFile, gatewayFile, languagesFile } =
+      await writeSyncWorkerRunner(
+        syncDir,
+        projectName,
+        await syncExecutorLanguagesOnDisk(`${writeRootAbsPath}/sync-worker`),
+      );
+    tsFiles.push(runFile, executorFile, gatewayFile, languagesFile);
 
     const actors = await collectRegisteredActorsFromAsyncWorkerDir(
       writeRootAbsPath,
