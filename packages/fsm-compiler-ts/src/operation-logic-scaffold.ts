@@ -229,24 +229,19 @@ export const AGGREGATE_SYNC_OPERATION_REGISTRY_FILE_NAMES: Record<
 export const DEFAULT_SYNC_EXECUTOR_SOCKET_PATH =
   "/tmp/pgfsm-sync-worker-gateway.sock";
 
-/**
- * One `SyncOperationRegistration` entry's import-vs-registered-name pair.
- * `spec018` (TypeScript): its stub takes `(context, event, params, meta)`, see
- * {@linkcode stubTakesSpec018Signature}.
- */
+/** One `SyncOperationRegistration` entry's import-vs-registered-name pair. */
 type SyncOperationEntry = {
   name: string;
   importName: string;
-  spec018?: boolean;
 };
 
 /**
  * Whether a TypeScript stub on disk takes the SPEC-018 arguments
- * `(context, event, params, meta)`: stubs generated since #739 import
- * `SyncOperationMeta`; older ones (kept, user-owned) don't, and keep the
- * in-process arguments. The registry marks the first `signature: "spec018"`
- * so `@pgfsm/sync-worker` calls them the way a sync executor does. Like
- * {@linkcode stubDeclaresMaxConcurrency}, a text check at render time.
+ * `(context, event, params, meta)`, the only ones `@pgfsm/sync-worker` 0.8+
+ * and a sync executor pass: stubs generated since #739 import
+ * `SyncOperationMeta`; one from an older compiler doesn't. `@pgfsm/cli add
+ * --force` lists those (#771, #773). Like
+ * {@linkcode stubDeclaresMaxConcurrency}, a text check.
  */
 export async function stubTakesSpec018Signature(
   stubPath: string,
@@ -386,17 +381,6 @@ export async function writeSyncOperationRegistry(
       entries,
     }),
   );
-
-  if (lang === "typescript") {
-    for (const { moduleKind, entries } of kinds) {
-      for (const e of entries) {
-        const base = operationFileBaseName(e.name);
-        e.spec018 = await stubTakesSpec018Signature(
-          `${absSyncWorkerLangFolderPath}/${moduleKind}/${base}/${base}.ts`,
-        );
-      }
-    }
-  }
 
   await Deno.mkdir(absSyncWorkerLangFolderPath, { recursive: true });
   const file = `${absSyncWorkerLangFolderPath}/${

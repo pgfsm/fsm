@@ -128,7 +128,7 @@ function formatVersionReports(versions: VersionReport[]): string[] {
     if (v.oldSignatureStubs.length > 0) {
       lines.push(
         "",
-        `${id}: ${v.oldSignatureStubs.length} TypeScript sync stub(s) use the pre-SPEC-018 signature, which a sync executor doesn't call and @pgfsm/sync-worker is dropping (#773). Rewrite each as (context, event, params, meta), importing SyncOperationMeta from the version's sync-operation-registry.generated.ts:`,
+        `${id}: ${v.oldSignatureStubs.length} TypeScript sync stub(s) use the pre-SPEC-018 signature, whose arguments neither a sync executor nor @pgfsm/sync-worker 0.8+ passes. Rewrite each as (context, event, params, meta), importing SyncOperationMeta from the version's sync-operation-registry.generated.ts:`,
         ...v.oldSignatureStubs.map((s) => `  ${s}`),
       );
     }

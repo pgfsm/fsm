@@ -84,8 +84,8 @@ When `add --force` regenerates an existing version, it also says:
 - **which stubs the FSM no longer uses**, e.g. a guard it dropped. They're no
   longer registered, but they're kept; delete them yourself if you like.
 - **which TypeScript sync stubs use the pre-SPEC-018 signature**, from an older
-  compiler. A sync executor doesn't call it, and `@pgfsm/sync-worker` is
-  dropping it: rewrite each as `(context, event, params, meta)`.
+  compiler. Neither a sync executor nor `@pgfsm/sync-worker` 0.8+ passes those
+  arguments: rewrite each as `(context, event, params, meta)`.
 
 A refused `add` (an existing version without `--force`, or a `--sync-lang` other
 than the version's) writes nothing.

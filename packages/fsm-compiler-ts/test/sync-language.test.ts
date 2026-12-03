@@ -148,14 +148,11 @@ Deno.test("folder mode: --lang applies to new versions, existing ones keep their
     );
     assertEquals(tsAggregate.includes("./beta/v01/"), true);
     assertEquals(tsAggregate.includes("alpha"), false);
-    // New TS stubs take SPEC-018's arguments, so the registry marks them.
+    // Every handler takes SPEC-018's arguments: no per-entry marker (#773).
     const tsRegistry = await Deno.readTextFile(
       `${sw}/typescript/beta/v01/sync-operation-registry.generated.ts`,
     );
-    assertEquals(
-      tsRegistry.match(/signature: "spec018",/g)?.length,
-      2, // canGo and save
-    );
+    assertEquals(tsRegistry.includes("signature"), false);
   });
 });
 

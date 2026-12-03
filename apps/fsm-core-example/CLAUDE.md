@@ -112,13 +112,13 @@ scenarios with no in-process sync operation: the scheduler,
 `@pgfsm/sync-worker-gateway` and a `SyncExecutor` from `@pgfsm/sync-worker-sdk`
 serving the same generated spec014 registries over the gateway's Unix socket.
 The saved errors must match the in-process test's exactly, from the same stubs:
-since #740 debug-only's implemented stubs take SPEC-018's
-`(context, event, params, meta)` (registry `signature: "spec018"`), so the
-in-process fsmlet and the executor call them alike, and `spec014FlakyOnce`
-throws on `meta.attempt` 1 in both. A fourth step stops the executor, sends
-`FLAKY` and `NEXT`, and starts it again within the gateway's grace period: the
-calls wait (transport errors, not counted) and the instance reaches `Ordered`
-with no error. CI runs it after SPEC-014's journey test, in the same job.
+debug-only's stubs take SPEC-018's `(context, event, params, meta)`, the only
+arguments the in-process fsmlet and the executor pass (#773), so they call them
+alike, and `spec014FlakyOnce` throws on `meta.attempt` 1 in both. A fourth step
+stops the executor, sends `FLAKY` and `NEXT`, and starts it again within the
+gateway's grace period: the calls wait (transport errors, not counted) and the
+instance reaches `Ordered` with no error. CI runs it after SPEC-014's journey
+test, in the same job.
 
 ## SPEC-018 CLI project test (#740)
 

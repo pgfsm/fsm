@@ -148,10 +148,10 @@ type, with `meta` =
 `{fsmName, fsmVersion, instanceId, operationType,
 operationName, attempt}`
 (snake_case in Python) and no database handle: what a sync executor passes
-(SPEC-018). TypeScript stubs written this way also run in-process under
-`@pgfsm/sync-worker` 0.8+, which the registry tells to call them the same way
-(`signature: "spec018"`). Stubs kept from before keep their old signature and
-their old in-process arguments.
+(SPEC-018). TypeScript stubs also run in-process under `@pgfsm/sync-worker`
+0.8+, which calls every handler the same way. A stub from an older compiler that
+takes other arguments must be rewritten to this signature;
+`@pgfsm/cli add --force` lists them.
 
 Two names of one kind that differ only by case are rejected, since their folders
 would collide on a case-insensitive file system. Code shared by several

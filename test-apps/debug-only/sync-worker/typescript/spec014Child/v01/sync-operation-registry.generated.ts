@@ -7,14 +7,11 @@ export type SyncOperationRegistration = {
   syncOperationType: "action" | "guard" | "delay" | "input";
   syncOperationName: string;
   syncOperationLanguage: string;
-  // any: a stub declares its own parameter types.
+  // Called (context, event, params, meta), in a sync executor and in
+  // @pgfsm/sync-worker (0.8+) alike (SPEC-018). any: a stub declares its own
+  // parameter types.
   // deno-lint-ignore no-explicit-any
   handler: (...args: any[]) => unknown;
-  // "spec018": the handler takes (context, event, params, meta), in a sync
-  // executor and in @pgfsm/sync-worker (0.8+) alike (SPEC-018, #739). Set for
-  // stubs that declare SyncOperationMeta; a stub written before that keeps
-  // the in-process arguments.
-  signature?: "spec018";
 };
 
 /**
@@ -55,6 +52,5 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "spec014AlwaysThrowsAction",
     syncOperationLanguage: "typescript",
     handler: spec014AlwaysThrowsAction,
-    signature: "spec018",
   },
 ];

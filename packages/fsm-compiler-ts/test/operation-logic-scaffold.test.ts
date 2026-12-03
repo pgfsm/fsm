@@ -701,14 +701,11 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
         '  syncOperationType: "action" | "guard" | "delay" | "input";\n' +
         "  syncOperationName: string;\n" +
         "  syncOperationLanguage: string;\n" +
-        "  // any: a stub declares its own parameter types.\n" +
+        "  // Called (context, event, params, meta), in a sync executor and in\n" +
+        "  // @pgfsm/sync-worker (0.8+) alike (SPEC-018). any: a stub declares its own\n" +
+        "  // parameter types.\n" +
         "  // deno-lint-ignore no-explicit-any\n" +
         "  handler: (...args: any[]) => unknown;\n" +
-        '  // "spec018": the handler takes (context, event, params, meta), in a sync\n' +
-        "  // executor and in @pgfsm/sync-worker (0.8+) alike (SPEC-018, #739). Set for\n" +
-        "  // stubs that declare SyncOperationMeta; a stub written before that keeps\n" +
-        "  // the in-process arguments.\n" +
-        '  signature?: "spec018";\n' +
         "};\n" +
         "\n" +
         "/**\n" +
@@ -772,10 +769,10 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
   }
 });
 
-Deno.test("writeSyncOperationRegistry - marks signature spec018 only for stubs that take SyncOperationMeta (#739)", async () => {
+Deno.test("writeSyncOperationRegistry - entries carry no signature field, new or kept stub alike (#773)", async () => {
   const dir = await Deno.makeTempDir();
   try {
-    // A new stub (SPEC-018 arguments) and one kept from before #739.
+    // A new stub (SPEC-018 arguments) and one from an older compiler.
     await writeOperationModule(dir, "typescript", "guards", ["isNew"]);
     await Deno.mkdir(`${dir}/typescript/guards/isOld`, { recursive: true });
     await Deno.writeTextFile(
@@ -793,25 +790,19 @@ Deno.test("writeSyncOperationRegistry - marks signature spec018 only for stubs t
       "ab",
     );
     const content = await Deno.readTextFile(file);
-    assertEquals(
-      content.includes(
-        '    syncOperationName: "isNew",\n' +
-          '    syncOperationLanguage: "typescript",\n' +
-          "    handler: isNew,\n" +
-          '    signature: "spec018",\n' +
-          "  },\n",
-      ),
-      true,
-    );
-    assertEquals(
-      content.includes(
-        '    syncOperationName: "isOld",\n' +
-          '    syncOperationLanguage: "typescript",\n' +
-          "    handler: isOld,\n" +
-          "  },\n",
-      ),
-      true,
-    );
+    for (const name of ["isNew", "isOld"]) {
+      assertEquals(
+        content.includes(
+          `    syncOperationName: "${name}",\n` +
+            '    syncOperationLanguage: "typescript",\n' +
+            `    handler: ${name},\n` +
+            "  },\n",
+        ),
+        true,
+        name,
+      );
+    }
+    assertEquals(content.includes("signature"), false);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -1238,7 +1229,7 @@ Deno.test("writeSyncWorkerRunner - writes run-sync-worker.ts with dotenv, @pgfsm
     for (
       const [specifier, prefix] of [
         ["@pgfsm/sync-worker-sdk", "npm:@pgfsm/sync-worker-sdk@^0.1.0"],
-        // 0.8: calls `signature: "spec018"` handlers like an executor (#739).
+        // 0.8: calls every handler like an executor (#739, #773).
         ["@pgfsm/sync-worker", "npm:@pgfsm/sync-worker@^0.8.0"],
         ["@pgfsm/logging", "npm:@pgfsm/logging@"],
         ["@logtape/logtape", "npm:@logtape/logtape@"],

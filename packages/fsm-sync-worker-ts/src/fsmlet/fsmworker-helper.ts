@@ -18,12 +18,12 @@ export function runActionImplementation(
   current_context: Json,
   meta: { deps: DBDeps; queueName: string; msg: QueueMessage },
 ): Promise<Json> {
-  const { deps, queueName, msg } = meta;
+  const { queueName, msg } = meta;
   const registration = syncOperationRegistrations?.[0];
   return engine.runActionImplementation(
     actionKind,
     action,
-    registrationOperations(syncOperationRegistrations, deps),
+    registrationOperations(syncOperationRegistrations),
     current_context,
     {
       fsmName: registration?.fsmName ?? "",
@@ -55,6 +55,6 @@ export function macrostepV2(
     resolvedStateValue,
     fsmName,
     fsmVersion,
-    registrationOperations(syncOperationRegistrations, deps),
+    registrationOperations(syncOperationRegistrations),
   );
 }
