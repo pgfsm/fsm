@@ -313,4 +313,4 @@ The SQL path:
   `done.state`.
 
 Landed: #529 (#518, #519, #520; #522 needed no code), #776 (#759: every region's
-transition in one microstep), and #521's PR (the SQL path).
+transition in one microstep), and #777 (#521: the SQL path).
