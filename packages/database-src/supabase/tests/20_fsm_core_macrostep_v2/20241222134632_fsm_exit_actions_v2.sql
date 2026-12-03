@@ -7,8 +7,8 @@ select hasnt_function('fsm_core', 'compute_child_exit_set_v2', ARRAY['ltree', 'l
   'compute_child_exit_set_v2 is gone: inlined into compute_full_exit_set_v2 (#506)');
 select has_function('fsm_core', 'compute_full_exit_set_v2', ARRAY['fsm_core.fsm_transitions', 'text[]'],
   'compute_full_exit_set_v2(fsm_transitions, text[]) exists');
-select has_function('fsm_core', 'exit_states_v2', ARRAY['fsm_core.fsm_transitions', 'text[]', 'text', 'text'],
-  'exit_states_v2(fsm_transitions, text[], text, text) exists');
+select has_function('fsm_core', 'exit_states_v2', ARRAY['fsm_core.fsm_transitions[]', 'text[]', 'text', 'text'],
+  'exit_states_v2(fsm_transitions[], text[], text, text) exists: every transition of the microstep (#759)');
 select hasnt_function('fsm_core', 'compute_exit_actions_v2', ARRAY['fsm_core.fsm_transitions', 'text[]', 'text', 'text'],
   'compute_exit_actions_v2 is gone: part of exit_states_v2, which is XState''s exitStates (#518)');
 
@@ -67,7 +67,7 @@ select results_eq(
 );
 select results_eq(
   $$ select fsm_core.exit_states_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'SELF' and fsm_name = 'ea' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'SELF' and fsm_name = 'ea' and fsm_version = 'v1')],
        ARRAY['m.a', 'm.b'], 'ea', 'v1') $$,
   $$ values ('{"exit_nodes": ["m", "m.a", "m.b"], "state_node_set": [], "exit_actions": [
        {"type": "cleanupA", "fsm_order": 2, "action_type": "exit"},
@@ -79,7 +79,7 @@ select results_eq(
 select results_eq(
   $$ select fsm_core.exit_states_v2(NULL, ARRAY['m.a', 'm.b'], 'ea', 'v1') $$,
   $$ values ('{"exit_nodes": [], "exit_actions": [], "state_node_set": ["m.a", "m.b"]}'::jsonb) $$,
-  'a NULL transition record (no matching transition) exits nothing and leaves the active states'
+  'no transitions (NULL) exits nothing and leaves the active states'
 );
 
 select * from finish();

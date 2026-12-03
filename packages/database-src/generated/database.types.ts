@@ -768,8 +768,8 @@ export type Database = {
           fsm_name_param: string;
           fsm_version_param: string;
           is_initial_transition: boolean;
-          transition_record:
-            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"];
+          transition_records:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
         };
         Returns: Json;
       };
@@ -872,8 +872,8 @@ export type Database = {
           fsm_version_param: string;
           is_initial: boolean;
           state_node_set: string[];
-          transition_record:
-            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"];
+          transition_records:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
         };
         Returns: Json;
       };
@@ -882,8 +882,8 @@ export type Database = {
           fsm_name_param: string;
           fsm_version_param: string;
           state_node_set: string[];
-          transition_record:
-            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"];
+          transition_records:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
         };
         Returns: Json;
       };
@@ -1271,17 +1271,29 @@ export type Database = {
         };
         Returns: Json;
       };
-      microstep_v2: {
-        Args: {
-          event_name: string;
-          fsm_name_param: string;
-          fsm_version_param: string;
-          state_value_node_set: string[];
-          transition_record:
-            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"];
+      microstep_v2:
+        | {
+          Args: {
+            event_name: string;
+            fsm_name_param: string;
+            fsm_version_param: string;
+            state_value_node_set: string[];
+            transition_record:
+              Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"];
+          };
+          Returns: Json;
+        }
+        | {
+          Args: {
+            event_name: string;
+            fsm_name_param: string;
+            fsm_version_param: string;
+            state_value_node_set: string[];
+            transition_records:
+              Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
+          };
+          Returns: Json;
         };
-        Returns: Json;
-      };
       path_string_to_jsonb: { Args: { path: string }; Returns: Json };
       pg_advisory_unlock:
         | { Args: { key: number }; Returns: boolean }
@@ -1295,6 +1307,14 @@ export type Database = {
       register_scheduler_job_v2: {
         Args: { input_schedule?: string };
         Returns: Json;
+      };
+      remove_conflicting_transitions_v2: {
+        Args: {
+          state_node_set: string[];
+          transition_records:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
+        };
+        Returns: Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
       };
       remove_hashtag_from_text: {
         Args: { input_text: string };

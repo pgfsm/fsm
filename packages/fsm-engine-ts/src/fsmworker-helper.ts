@@ -189,7 +189,8 @@ export async function macrostepV2(
 
   // XState's transition selection (#510): from each active leaf, deepest
   // first, the first candidate whose guard passes, at most one per region.
-  let selectedTransition: FsmTransitionRow | null = null;
+  // microstep_v2 takes them all in one microstep (#759).
+  let selectedTransitions: FsmTransitionRow[] = [];
   // Set to the event's error when an xstate.error.actor.* event selects no
   // transition (#520).
   let unhandledActorError: Json | undefined;
@@ -246,24 +247,16 @@ export async function macrostepV2(
         eventType,
       });
     } else {
-      if (enabled.length > 1) {
-        // One per parallel region; microstep_v2 takes one transition. Running
-        // them together is left to a later spec (SPEC-010's non-goals).
-        logger.warn(
-          "{count} transitions enabled for event {eventType} (one per region); only the first runs",
-          { count: enabled.length, eventType },
-        );
-      }
-      selectedTransition = enabled[0];
-      logger.info("Selected Transition: {transition}", {
-        transition: selectedTransition,
+      selectedTransitions = enabled;
+      logger.info("Selected transitions: {transitions}", {
+        transitions: selectedTransitions,
       });
     }
   }
 
   const microstepResult = await microstep(
     deps,
-    selectedTransition,
+    selectedTransitions,
     eventType,
     resolvedStateValue.all_nodes,
     fsmName,

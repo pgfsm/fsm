@@ -1,9 +1,12 @@
 begin;
-select plan(26);
+select plan(33);
 
 select has_function('fsm_core', 'microstep_v2',
+  ARRAY['fsm_core.fsm_transitions[]', 'text', 'text[]', 'text', 'text'],
+  'microstep_v2(fsm_transitions[], text, text[], text, text) exists: every transition selection enabled (#759)');
+select has_function('fsm_core', 'microstep_v2',
   ARRAY['fsm_core.fsm_transitions', 'text', 'text[]', 'text', 'text'],
-  'microstep_v2(fsm_transitions, text, text[], text, text) exists');
+  'microstep_v2(fsm_transitions, text, text[], text, text), fsm_core 1.2.0''s, still exists for engines from before #759');
 
 -- Isolate from any pre-existing rows for this fsm_name/version.
 delete from fsm_core.fsm_transitions where fsm_name = 'ms' and fsm_version = 'v1';
@@ -12,8 +15,8 @@ delete from fsm_core.fsm_transitions where fsm_name = 'msd' and fsm_version = 'v
 delete from fsm_core.fsm_states where fsm_name = 'msd' and fsm_version = 'v1';
 delete from fsm_core.fsm_transitions where fsm_name in ('msi', 'msp', 'msq') and fsm_version = 'v1';
 delete from fsm_core.fsm_states where fsm_name in ('msi', 'msp', 'msq') and fsm_version = 'v1';
-delete from fsm_core.fsm_transitions where fsm_name in ('mdn', 'mdi', 'mdr') and fsm_version = 'v1';
-delete from fsm_core.fsm_states where fsm_name in ('mdn', 'mdi', 'mdr') and fsm_version = 'v1';
+delete from fsm_core.fsm_transitions where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf') and fsm_version = 'v1';
+delete from fsm_core.fsm_states where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf') and fsm_version = 'v1';
 
 -- Fixture: compound root "r" (initial -> a) with atomic siblings "r.a"/"r.b",
 -- each carrying its own entry/exit actions, plus a transition a -> b; and a
@@ -54,7 +57,7 @@ select results_eq(
   'a sibling transition exits the source but not the domain (#506), enters the target, and rebuilds the state value'
 );
 select results_eq(
-  $$ select fsm_core.microstep_v2(NULL, 'initialTransition_event', ARRAY[]::text[], 'ms', 'v1') $$,
+  $$ select fsm_core.microstep_v2(ARRAY[]::fsm_core.fsm_transitions[], 'initialTransition_event', ARRAY[]::text[], 'ms', 'v1') $$,
   $$ values ('{
        "exit_actions": [],
        "entry_actions": [
@@ -72,15 +75,15 @@ select results_eq(
 -- exit_states_v2 and enter_states_v2 are XState's exitStates and enterStates:
 -- the active states go from one to the other.
 select has_function('fsm_core', 'exit_states_v2',
-  ARRAY['fsm_core.fsm_transitions', 'text[]', 'text', 'text'],
-  'exit_states_v2(fsm_transitions, text[], text, text) exists');
+  ARRAY['fsm_core.fsm_transitions[]', 'text[]', 'text', 'text'],
+  'exit_states_v2(fsm_transitions[], text[], text, text) exists');
 select has_function('fsm_core', 'enter_states_v2',
-  ARRAY['fsm_core.fsm_transitions', 'text[]', 'boolean', 'text', 'text'],
-  'enter_states_v2(fsm_transitions, text[], boolean, text, text) exists');
+  ARRAY['fsm_core.fsm_transitions[]', 'text[]', 'boolean', 'text', 'text'],
+  'enter_states_v2(fsm_transitions[], text[], boolean, text, text) exists');
 select results_eq(
   $$ select r - 'exit_actions'
      from (select fsm_core.exit_states_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'NEXT' and fsm_name = 'ms' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'NEXT' and fsm_name = 'ms' and fsm_version = 'v1')],
        ARRAY['r', 'r.a'], 'ms', 'v1') as r) s $$,
   $$ values ('{"exit_nodes": ["r.a"], "state_node_set": ["r"]}'::jsonb) $$,
   'exit_states_v2 returns the states exited and removes them from the active states (mutStateNodeSet.delete)'
@@ -89,7 +92,7 @@ select results_eq(
   $$ select jsonb_build_object('nodes', r->'state_node_set', 'entered', r->'states_to_enter',
             'entry', jsonb_path_query_array(r->'entry_actions', '$[*].type'), 'raised', r->'raised_events', 'done', r->'done')
      from (select fsm_core.enter_states_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'NEXT' and fsm_name = 'ms' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'NEXT' and fsm_name = 'ms' and fsm_version = 'v1')],
        ARRAY['r'], false, 'ms', 'v1') as r) s $$,
   $$ values ('{"nodes": ["r", "r.b"], "entered": ["r.b"], "entry": ["enterB"], "raised": [], "done": false}'::jsonb) $$,
   'enter_states_v2 adds the states entered to the active states, with their entry actions (mutStateNodeSet.add)'
@@ -174,7 +177,7 @@ values
 
 select results_eq(
   $$ select jsonb_build_object('entry', jsonb_path_query_array(r->'entry_actions', '$[*].type'), 'initial', jsonb_path_query_array(r->'initial_actions', '$[*].type'))
-     from (select fsm_core.microstep_v2(NULL, 'initialTransition_event', ARRAY[]::text[], 'msi', 'v1') as r) s $$,
+     from (select fsm_core.microstep_v2(ARRAY[]::fsm_core.fsm_transitions[], 'initialTransition_event', ARRAY[]::text[], 'msi', 'v1') as r) s $$,
   $$ values ('{"entry": ["enterR", "enterC", "enterX"], "initial": ["initR", "initC"]}'::jsonb) $$,
   'the initial step returns every entered state''s initial actions, root included, parents first (#506)'
 );
@@ -407,7 +410,7 @@ values
 
 select results_eq(
   $$ select jsonb_build_object('raised', jsonb_path_query_array(r->'raised_events', '$[*].eventType'), 'done', r->'done')
-     from (select fsm_core.microstep_v2(NULL, 'initialTransition_event', ARRAY[]::text[], 'mdi', 'v1') as r) s $$,
+     from (select fsm_core.microstep_v2(ARRAY[]::fsm_core.fsm_transitions[], 'initialTransition_event', ARRAY[]::text[], 'mdi', 'v1') as r) s $$,
   $$ values ('{"raised": ["xstate.done.state.r.p.a", "xstate.done.state.r.p.b", "xstate.done.state.r.p"], "done": false}'::jsonb) $$,
   'several regions finishing in one microstep raise the parallel state''s done.state once, after the last region''s (#518)'
 );
@@ -440,6 +443,122 @@ select results_eq(
        'FIN', ARRAY['pr', 'pr.a', 'pr.a.a1', 'pr.b', 'pr.b.bf'], 'mdr', 'v1') as r) s $$,
   $$ values ('{"raised": ["xstate.done.state.pr.a", "xstate.done.state.pr"], "done": true}'::jsonb) $$,
   'a parallel root whose regions are all final is done, as in XState (before #518 only a final child of the root was)'
+);
+
+-- #759: one microstep takes a transition in every parallel region (XState's
+-- microstep over the enabled transitions). Fixture mpr: parallel root "g"
+-- with regions "g.r1" (s1, initial, and b) and "g.r2" (s2, initial, and y);
+-- GO moves each region on its own.
+insert into fsm_core.fsm_states
+  (state_id_with_fsm_name_and_fsm_version, computed_state_id_ltree, computed_state_key_ltree,
+   id, key, parent_node, type, fsm_order, initial, states, entry, exit, fsm_name, fsm_version)
+values
+  ('mpr.v1.g', 'g', 'g', 'g', 'g', NULL, 'parallel', 1, NULL,
+   '{"r1": {"id": "g.r1", "key": "r1"}, "r2": {"id": "g.r2", "key": "r2"}}'::jsonb, NULL, NULL, 'mpr', 'v1'),
+  ('mpr.v1.g.r1', 'g.r1', 'g.r1', 'g.r1', 'r1', 'g', 'compound', 2, '{"target": ["#g.r1.s1"], "source": "#g.r1"}'::jsonb, NULL, NULL, NULL, 'mpr', 'v1'),
+  ('mpr.v1.g.r1.s1', 'g.r1.s1', 'g.r1.s1', 'g.r1.s1', 's1', 'g.r1', 'atomic', 3, NULL, NULL, NULL, '[{"type": "exitS1"}]'::jsonb, 'mpr', 'v1'),
+  ('mpr.v1.g.r1.b', 'g.r1.b', 'g.r1.b', 'g.r1.b', 'b', 'g.r1', 'atomic', 4, NULL, NULL, '[{"type": "enterB"}]'::jsonb, NULL, 'mpr', 'v1'),
+  ('mpr.v1.g.r2', 'g.r2', 'g.r2', 'g.r2', 'r2', 'g', 'compound', 5, '{"target": ["#g.r2.s2"], "source": "#g.r2"}'::jsonb, NULL, NULL, NULL, 'mpr', 'v1'),
+  ('mpr.v1.g.r2.s2', 'g.r2.s2', 'g.r2.s2', 'g.r2.s2', 's2', 'g.r2', 'atomic', 6, NULL, NULL, NULL, '[{"type": "exitS2"}]'::jsonb, 'mpr', 'v1'),
+  ('mpr.v1.g.r2.y', 'g.r2.y', 'g.r2.y', 'g.r2.y', 'y', 'g.r2', 'atomic', 7, NULL, NULL, '[{"type": "enterY"}]'::jsonb, NULL, 'mpr', 'v1');
+
+insert into fsm_core.fsm_transitions
+  (source, computed_sanitized_source_ltree, target, computed_sanitized_target_ltree_array,
+   event_type, actions, computed_transition_domain_lca, reenter, fsm_name, fsm_version)
+values
+  ('#g.r1.s1', 'g.r1.s1', ARRAY['#g.r1.b']::text[], ARRAY['g.r1.b'::ltree], 'GO', '[{"type": "goR1"}]'::jsonb,
+   fsm_core.get_transition_domain_v2('g.r1.s1', ARRAY['g.r1.b'::ltree], false, 'mpr', 'v1')::text, false, 'mpr', 'v1'),
+  ('#g.r2.s2', 'g.r2.s2', ARRAY['#g.r2.y']::text[], ARRAY['g.r2.y'::ltree], 'GO', '[{"type": "goR2"}]'::jsonb,
+   fsm_core.get_transition_domain_v2('g.r2.s2', ARRAY['g.r2.y'::ltree], false, 'mpr', 'v1')::text, false, 'mpr', 'v1');
+
+select results_eq(
+  $$ select jsonb_build_object('exit', jsonb_path_query_array(r->'exit_actions', '$[*].type'),
+            'actions', jsonb_path_query_array(r->'transition_actions', '$[*].type'),
+            'entry', jsonb_path_query_array(r->'entry_actions', '$[*].type'),
+            'value', r->'updated_state_value')
+     from (select fsm_core.microstep_v2(
+       ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'GO' and fsm_name = 'mpr' and fsm_version = 'v1' order by t.id),
+       'GO', ARRAY['g', 'g.r1', 'g.r1.s1', 'g.r2', 'g.r2.s2'], 'mpr', 'v1') as r) s $$,
+  $$ values ('{"exit": ["exitS2", "exitS1"], "actions": ["goR1", "goR2"], "entry": ["enterB", "enterY"],
+             "value": {"g": {"r1": "b", "r2": "y"}}}'::jsonb) $$,
+  'a transition per parallel region all run in one microstep: every exit deepest first, then every transition''s actions, then every entry (#759)'
+);
+
+-- #759 with SPEC-010: one event finishing several regions in one microstep.
+-- Fixture mpf: compound root "z" -> parallel "z.p" with regions "z.p.r1"
+-- (s1, final f1) and "z.p.r2" (s2, final f2); FIN moves both to their final
+-- state. As in XState's enterStates, each region raises its done.state as its
+-- final state is entered, and the parallel state's comes once, after the last.
+insert into fsm_core.fsm_states
+  (state_id_with_fsm_name_and_fsm_version, computed_state_id_ltree, computed_state_key_ltree,
+   id, key, parent_node, type, fsm_order, initial, states, fsm_name, fsm_version)
+values
+  ('mpf.v1.z', 'z', 'z', 'z', 'z', NULL, 'compound', 1, '{"target": ["#z.p"], "source": "#z"}'::jsonb, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p', 'z.p', 'z.p', 'z.p', 'p', 'z', 'parallel', 2, NULL,
+   '{"r1": {"id": "z.p.r1", "key": "r1"}, "r2": {"id": "z.p.r2", "key": "r2"}}'::jsonb, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r1', 'z.p.r1', 'z.p.r1', 'z.p.r1', 'r1', 'z.p', 'compound', 3, '{"target": ["#z.p.r1.s1"], "source": "#z.p.r1"}'::jsonb, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r1.s1', 'z.p.r1.s1', 'z.p.r1.s1', 'z.p.r1.s1', 's1', 'z.p.r1', 'atomic', 4, NULL, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r1.f1', 'z.p.r1.f1', 'z.p.r1.f1', 'z.p.r1.f1', 'f1', 'z.p.r1', 'final', 5, NULL, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r2', 'z.p.r2', 'z.p.r2', 'z.p.r2', 'r2', 'z.p', 'compound', 6, '{"target": ["#z.p.r2.s2"], "source": "#z.p.r2"}'::jsonb, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r2.s2', 'z.p.r2.s2', 'z.p.r2.s2', 'z.p.r2.s2', 's2', 'z.p.r2', 'atomic', 7, NULL, NULL, 'mpf', 'v1'),
+  ('mpf.v1.z.p.r2.f2', 'z.p.r2.f2', 'z.p.r2.f2', 'z.p.r2.f2', 'f2', 'z.p.r2', 'final', 8, NULL, NULL, 'mpf', 'v1');
+
+insert into fsm_core.fsm_transitions
+  (source, computed_sanitized_source_ltree, target, computed_sanitized_target_ltree_array,
+   event_type, actions, computed_transition_domain_lca, reenter, fsm_name, fsm_version)
+values
+  ('#z.p.r1.s1', 'z.p.r1.s1', ARRAY['#z.p.r1.f1']::text[], ARRAY['z.p.r1.f1'::ltree], 'FIN', '[]'::jsonb,
+   fsm_core.get_transition_domain_v2('z.p.r1.s1', ARRAY['z.p.r1.f1'::ltree], false, 'mpf', 'v1')::text, false, 'mpf', 'v1'),
+  ('#z.p.r2.s2', 'z.p.r2.s2', ARRAY['#z.p.r2.f2']::text[], ARRAY['z.p.r2.f2'::ltree], 'FIN', '[]'::jsonb,
+   fsm_core.get_transition_domain_v2('z.p.r2.s2', ARRAY['z.p.r2.f2'::ltree], false, 'mpf', 'v1')::text, false, 'mpf', 'v1');
+
+select results_eq(
+  $$ select jsonb_build_object('raised', jsonb_path_query_array(r->'raised_events', '$[*].eventType'), 'done', r->'done',
+            'value', r->'updated_state_value')
+     from (select fsm_core.microstep_v2(
+       ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'FIN' and fsm_name = 'mpf' and fsm_version = 'v1' order by t.id),
+       'FIN', ARRAY['z', 'z.p', 'z.p.r1', 'z.p.r1.s1', 'z.p.r2', 'z.p.r2.s2'], 'mpf', 'v1') as r) s $$,
+  $$ values ('{"raised": ["xstate.done.state.z.p.r1", "xstate.done.state.z.p.r2", "xstate.done.state.z.p"], "done": false,
+             "value": {"z": {"p": {"r1": "f1", "r2": "f2"}}}}'::jsonb) $$,
+  'one event finishing every region in one microstep raises each region''s done.state, then the parallel state''s once (#759, SPEC-010)'
+);
+
+-- removeConflictingTransitions: transitions whose exit sets overlap keep one.
+-- msp's CROSS (domain p, exits both regions) and B_NEXT (inside region b)
+-- conflict; neither source is a descendant of the other, so the first wins.
+insert into fsm_core.fsm_transitions
+  (source, computed_sanitized_source_ltree, target, computed_sanitized_target_ltree_array,
+   event_type, actions, computed_transition_domain_lca, reenter, fsm_name, fsm_version)
+values
+  ('#p.b.b1', 'p.b.b1', ARRAY['#p.b.b2']::text[], ARRAY['p.b.b2'::ltree], 'B_NEXT', '[]'::jsonb,
+   fsm_core.get_transition_domain_v2('p.b.b1', ARRAY['p.b.b2'::ltree], false, 'msp', 'v1')::text, false, 'msp', 'v1');
+
+select has_function('fsm_core', 'remove_conflicting_transitions_v2',
+  ARRAY['fsm_core.fsm_transitions[]', 'text[]'],
+  'remove_conflicting_transitions_v2(fsm_transitions[], text[]) exists (#759)');
+select results_eq(
+  $$ select array(select (t).event_type from unnest(fsm_core.remove_conflicting_transitions_v2(
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'CROSS' and fsm_name = 'msp' and fsm_version = 'v1'),
+             (select t from fsm_core.fsm_transitions t where event_type = 'B_NEXT' and fsm_name = 'msp' and fsm_version = 'v1')],
+       ARRAY['p', 'p.a', 'p.a.a1', 'p.b', 'p.b.b1'])) as t) $$,
+  $$ values (ARRAY['CROSS']) $$,
+  'of two conflicting transitions, neither from inside the other''s source, the first is kept (#759)'
+);
+select results_eq(
+  $$ select array(select (t).event_type from unnest(fsm_core.remove_conflicting_transitions_v2(
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'B_NEXT' and fsm_name = 'msp' and fsm_version = 'v1'),
+             (select t from fsm_core.fsm_transitions t where event_type = 'CROSS' and fsm_name = 'msp' and fsm_version = 'v1')],
+       ARRAY['p', 'p.a', 'p.a.a1', 'p.b', 'p.b.b1'])) as t) $$,
+  $$ values (ARRAY['B_NEXT']) $$,
+  'the order decides which of two conflicting transitions is kept (#759)'
+);
+select results_eq(
+  $$ select array(select (t).event_type from unnest(fsm_core.remove_conflicting_transitions_v2(
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'RESTART' and fsm_name = 'msi' and fsm_version = 'v1'),
+             (select t from fsm_core.fsm_transitions t where event_type = 'UP' and fsm_name = 'msi' and fsm_version = 'v1')],
+       ARRAY['r', 'r.c', 'r.c.x'])) as t) $$,
+  $$ values (ARRAY['UP']) $$,
+  'a conflicting transition from a descendant of the kept one''s source replaces it (#759)'
 );
 
 select * from finish();

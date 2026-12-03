@@ -131,14 +131,19 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 -- exit_states_v2, which is the whole of XState's exitStates (#518).
 DROP FUNCTION IF EXISTS fsm_core.compute_exit_actions_v2(fsm_core.fsm_transitions, TEXT[], TEXT, TEXT);
 
+-- exit_states_v2 takes every transition of the microstep, not one (#759).
+DROP FUNCTION IF EXISTS fsm_core.exit_states_v2(fsm_core.fsm_transitions, TEXT[], TEXT, TEXT);
+
 CREATE OR REPLACE FUNCTION fsm_core.exit_states_v2(
-    transition_record fsm_core.fsm_transitions,
+    transition_records fsm_core.fsm_transitions[],
     state_node_set TEXT[],
     fsm_name_param TEXT,
     fsm_version_param TEXT
 )
 RETURNS JSONB AS $$
--- XState's exitStates (packages/core/src/stateUtils.ts) for one transition:
+-- XState's exitStates (packages/core/src/stateUtils.ts) for the microstep's
+-- transitions (one per parallel region at most, conflicts already removed by
+-- remove_conflicting_transitions_v2, #759):
 --
 --   const statesToExit = computeExitSet(transitions, mutStateNodeSet, historyValue);
 --   statesToExit.sort((a, b) => b.order - a.order);
@@ -153,12 +158,13 @@ RETURNS JSONB AS $$
 -- to enter_states_v2. History states are not supported, so nothing is
 -- recorded for them.
 DECLARE
-    exit_nodes TEXT[];
+    transition_record fsm_core.fsm_transitions;
+    exit_nodes TEXT[] := ARRAY[]::TEXT[];
     exit_actions JSONB;
     remaining_state_nodes TEXT[];
 BEGIN
     -- No transition: nothing exits.
-    IF transition_record IS NULL THEN
+    IF COALESCE(cardinality(transition_records), 0) = 0 THEN
         RETURN jsonb_build_object(
             'exit_nodes', '[]'::jsonb,
             'exit_actions', '[]'::jsonb,
@@ -167,10 +173,15 @@ BEGIN
     END IF;
 
     -- const statesToExit = computeExitSet(transitions, mutStateNodeSet, historyValue);
-    exit_nodes := COALESCE(
-        fsm_core.compute_full_exit_set_v2(transition_record := transition_record, state_node_set := state_node_set),
-        ARRAY[]::TEXT[]
-    );
+    -- computeExitSet adds each transition's states to one Set: the union of
+    -- compute_full_exit_set_v2 per transition, without duplicates.
+    FOREACH transition_record IN ARRAY transition_records LOOP
+        exit_nodes := exit_nodes || COALESCE(
+            fsm_core.compute_full_exit_set_v2(transition_record := transition_record, state_node_set := state_node_set),
+            ARRAY[]::TEXT[]
+        );
+    END LOOP;
+    exit_nodes := ARRAY(SELECT DISTINCT x FROM unnest(exit_nodes) AS x ORDER BY x);
 
     -- statesToExit.sort((a, b) => b.order - a.order), then per state its exit
     -- actions and a stopChild per invoke: get_exit_actions_v2 returns them in
@@ -214,7 +225,7 @@ BEGIN
     LIMIT 1;
 
 
-    SELECT fsm_core.exit_states_v2(transition_record := transition_record, state_node_set := input_state_node_set, fsm_name_param := fsm_name_param, fsm_version_param := fsm_version_param) INTO result;
+    SELECT fsm_core.exit_states_v2(transition_records := ARRAY[transition_record], state_node_set := input_state_node_set, fsm_name_param := fsm_name_param, fsm_version_param := fsm_version_param) INTO result;
 
 
     RETURN result;
