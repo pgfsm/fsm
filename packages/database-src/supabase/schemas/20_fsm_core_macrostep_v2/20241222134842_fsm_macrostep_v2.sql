@@ -1,5 +1,5 @@
--- Deprecated: this should be done in application layer
--- ignore below select_transitions function
+-- Deprecated: not used. macrostep_v2 selects with select_transitions_v2 and
+-- guard_passes_v2 (#521); kept for compatibility.
 CREATE OR REPLACE FUNCTION fsm_core.select_transitions_with_guard_eval_v2(
 	input_all_transitions fsm_core.fsm_transitions[]
 )
@@ -115,8 +115,154 @@ ARRAY['machine', 'machine.creditCheck', 'machine.creditCheck.Entering_Informatio
 -- ) t;
 
 
--- this should be simulated in application layer, we can call fsm_core.select_transitions_with_guard_eval_v2 function to get the valid transitions based on guard evaluation, 
--- and then call fsm_core.microstep_v2 with the valid transition record, here we are simulating the whole flow in SQL for testing and demonstration purpose
+-- fsm_core.guard_passes_v2: whether a stored guard (`cond`, from the
+-- transition's `guard` in fsm.json) passes, for the SQL path below. The same
+-- rules as the engine's guardPasses (packages/fsm-engine-ts/src/select-transitions.ts):
+-- no guard passes; a JSON boolean is itself; a name or `{ type, params }` runs
+-- that guard. Here a guard is a SQL function `<type>(jsonb) RETURNS boolean`
+-- given the params (the engine runs the FSM's own implementation instead);
+-- one that doesn't exist does not pass, as the engine treats a guard with no
+-- implementation. `{ value }` is a literal, kept for the older SQL tests.
+-- Anything else does not pass (#521).
+CREATE OR REPLACE FUNCTION fsm_core.guard_passes_v2(
+	cond JSONB
+)
+RETURNS BOOLEAN AS $$
+DECLARE
+	guard_name TEXT;
+	guard_params JSONB;
+	guard_value BOOLEAN;
+BEGIN
+	IF cond IS NULL OR jsonb_typeof(cond) = 'null' THEN
+		RETURN TRUE;
+	END IF;
+	IF jsonb_typeof(cond) = 'boolean' THEN
+		RETURN (cond #>> '{}')::BOOLEAN;
+	END IF;
+	IF jsonb_typeof(cond) = 'string' THEN
+		guard_name := cond #>> '{}';
+		guard_params := '{}'::jsonb;
+	ELSIF jsonb_typeof(cond) = 'object' AND jsonb_typeof(cond->'type') = 'string' THEN
+		guard_name := cond->>'type';
+		guard_params := COALESCE(cond->'params', cond->'param', '{}'::jsonb);
+	ELSIF jsonb_typeof(cond) = 'object' AND jsonb_typeof(cond->'value') = 'boolean' THEN
+		RETURN (cond->>'value')::BOOLEAN;
+	ELSE
+		RETURN FALSE;
+	END IF;
+
+	IF to_regprocedure(quote_ident(guard_name) || '(jsonb)') IS NULL THEN
+		RAISE NOTICE 'Guard % has no implementation (no SQL function %(jsonb)); not taken', guard_name, guard_name;
+		RETURN FALSE;
+	END IF;
+	EXECUTE 'SELECT ' || quote_ident(guard_name) || '($1)' INTO guard_value USING guard_params;
+	RETURN COALESCE(guard_value, FALSE);
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- fsm_core.select_transitions_v2: XState's transition selection over an
+-- event's candidate transitions, the engine's selectTransitions in SQL (#510,
+-- #521): from each active leaf, deepest first, a state's own transitions win
+-- and its parent gets a turn only when none of them is enabled (a parallel
+-- state only when none of its regions selected anything); per state, the first
+-- candidate in definition order whose guard passes; at most one per parallel
+-- region, so several can come back. Guards run lazily, in that order.
+--
+-- candidates are the event's transitions whose source is active
+-- (select_all_transitions_v2), active_nodes the full active configuration.
+CREATE OR REPLACE FUNCTION fsm_core.select_transitions_v2(
+	candidates fsm_core.fsm_transitions[],
+	active_nodes TEXT[]
+)
+RETURNS fsm_core.fsm_transitions[] AS $$
+DECLARE
+	nodes TEXT[];
+	root TEXT;
+	selected fsm_core.fsm_transitions[] := ARRAY[]::fsm_core.fsm_transitions[];
+BEGIN
+	nodes := ARRAY(SELECT DISTINCT n FROM unnest(COALESCE(active_nodes, ARRAY[]::TEXT[])) AS n WHERE n IS NOT NULL);
+	-- The roots: active states with no active ancestor (prefixes compared on
+	-- whole labels, so a root id with dots is one state).
+	FOR root IN
+		SELECT n FROM unnest(nodes) AS n
+		WHERE NOT EXISTS (SELECT 1 FROM unnest(nodes) AS o WHERE n LIKE o || '.%')
+		ORDER BY n
+	LOOP
+		selected := selected || fsm_core.select_transitions_from_node_v2(root, nodes, candidates);
+	END LOOP;
+	RETURN selected;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- transitionNode for one active state: what its active children select (one
+-- child for a compound state, one per region for a parallel one) and,
+-- only when that's nothing, the first of its own candidates whose guard passes
+-- (StateNode.next). Used by select_transitions_v2.
+CREATE OR REPLACE FUNCTION fsm_core.select_transitions_from_node_v2(
+	node TEXT,
+	nodes TEXT[],
+	candidates fsm_core.fsm_transitions[]
+)
+RETURNS fsm_core.fsm_transitions[] AS $$
+DECLARE
+	child TEXT;
+	inner_selected fsm_core.fsm_transitions[] := ARRAY[]::fsm_core.fsm_transitions[];
+	candidate fsm_core.fsm_transitions;
+BEGIN
+	-- A state's children: the active states whose nearest active ancestor it is.
+	FOR child IN
+		SELECT c FROM unnest(nodes) AS c
+		WHERE c LIKE node || '.%'
+		  AND NOT EXISTS (
+			SELECT 1 FROM unnest(nodes) AS m
+			WHERE m LIKE node || '.%' AND c LIKE m || '.%'
+		  )
+		ORDER BY c
+	LOOP
+		inner_selected := inner_selected || fsm_core.select_transitions_from_node_v2(child, nodes, candidates);
+	END LOOP;
+	IF cardinality(inner_selected) > 0 THEN
+		RETURN inner_selected;
+	END IF;
+
+	FOR candidate IN
+		SELECT (c).* FROM unnest(COALESCE(candidates, ARRAY[]::fsm_core.fsm_transitions[])) AS c
+		WHERE (c).computed_sanitized_source_ltree::TEXT = node
+		ORDER BY (c).id
+	LOOP
+		IF fsm_core.guard_passes_v2(candidate.cond) THEN
+			RETURN ARRAY[candidate];
+		END IF;
+	END LOOP;
+	RETURN ARRAY[]::fsm_core.fsm_transitions[];
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- fsm_core.macrostep_v2: XState's macrostep for one event, all in SQL (the
+-- engine, packages/fsm-engine-ts, does the same with the FSM's own guards and
+-- actions, one archive per microstep). Not used by TypeScript; it exists to
+-- check fsm_core's semantics in SQL (pgTAP, the stress test).
+--
+-- As the engine (SPEC-010, #521):
+-- - selection is select_transitions_v2: one transition per parallel region,
+--   all of them in one microstep_v2 (#759); an event no transition takes is
+--   consumed with no change;
+-- - the done.state events a microstep raises go on an internal queue that is
+--   drained, first in first out, before the macrostep ends; there is no
+--   external queue here, so nothing can come between them;
+-- - a top-level final state ends it: status done, the internal queue cleared;
+-- - an xstate.error.actor.* event no transition takes ends it: status error,
+--   with the event as the error (it has no payload here);
+-- - past 100 internal events in a row (the archive's cycle cap), status error
+--   with the archive's infinite-loop message, after that event's microstep.
+--
+-- Returns the final updated_state_value, updated_state_value_node_set, done,
+-- status (active, done or error) and error, and microsteps: one entry per
+-- microstep, in order, each its event ({eventType}) and the whole
+-- microstep_v2 result, so the actions' order across microsteps is kept.
 CREATE OR REPLACE FUNCTION fsm_core.macrostep_v2(
 	event_name TEXT,
 	input_state_value TEXT[],
@@ -125,86 +271,97 @@ CREATE OR REPLACE FUNCTION fsm_core.macrostep_v2(
 )
 RETURNS JSONB AS $$
 DECLARE
-	
-	transition_record fsm_core.fsm_transitions;
-    all_transition_records fsm_core.fsm_transitions[];
-	guard_eval_transition_records fsm_core.fsm_transitions[];
-	
+	max_internal_events CONSTANT INTEGER := 100;
+	current_event JSONB := jsonb_build_object('eventType', event_name);
+	current_event_name TEXT;
+	current_nodes TEXT[] := COALESCE(input_state_value, ARRAY[]::TEXT[]);
+	current_value JSONB;
+	internal_queue JSONB := '[]'::jsonb;
+	internal_event_count INTEGER := 0;
+	candidates fsm_core.fsm_transitions[];
+	selected fsm_core.fsm_transitions[];
 	microstep_result JSONB;
+	microsteps JSONB := '[]'::jsonb;
+	is_done BOOLEAN := FALSE;
+	result_status TEXT := 'active';
+	result_error JSONB;
 BEGIN
-	RAISE NOTICE 'fsm_core.macrostep_v2 called with event_name=%, fsm_name=%, fsm_version=%', event_name, fsm_name_param, fsm_version_param;
+	current_value := fsm_core.build_nested_json_recursive(paths := current_nodes);
 
-	IF event_name = 'initialTransition_event' THEN
-		RAISE NOTICE 'Initial transition event, skipping fsm_core.select_all_transitions_v2 and guard evaluation, directly calling fsm_core.microstep_v2 with empty transition_record';
-		transition_record := NULL; -- or you can create a dummy transition_record with necessary fields for initial transition
-	ELSE
-		RAISE NOTICE 'Non-initial transition event, selecting all transitions and performing guard evaluation';
-		SELECT array_agg(t) INTO all_transition_records
-		FROM (
-			SELECT (jsonb_populate_record(NULL::fsm_core.fsm_transitions, elem))::fsm_core.fsm_transitions AS t
-			FROM jsonb_array_elements(fsm_core.select_all_transitions_v2(event_name := event_name, input_state_value := input_state_value, fsm_name_param := fsm_name_param, fsm_version_param := fsm_version_param)) elem
-		) sub;
+	LOOP
+		current_event_name := current_event->>'eventType';
 
-		RAISE NOTICE 'Number of transition_records found: %', array_length(all_transition_records, 1);
+		-- The initial step takes no transition (microstep_v2 enters the
+		-- machine's initial states).
+		IF current_event_name = 'initialTransition_event' THEN
+			selected := ARRAY[]::fsm_core.fsm_transitions[];
+		ELSE
+			candidates := ARRAY(
+				SELECT jsonb_populate_record(NULL::fsm_core.fsm_transitions, c.elem)
+				FROM jsonb_array_elements(fsm_core.select_all_transitions_v2(
+					event_name := current_event_name,
+					input_state_value := current_nodes,
+					fsm_name_param := fsm_name_param,
+					fsm_version_param := fsm_version_param
+				)) WITH ORDINALITY AS c(elem, n)
+				ORDER BY c.n
+			);
+			selected := fsm_core.select_transitions_v2(candidates := candidates, active_nodes := current_nodes);
 
-		IF all_transition_records IS NULL OR array_length(all_transition_records, 1) IS NULL THEN
-			
-			RAISE EXCEPTION 'No valid transitions found for event_name=%, fsm_name=%, fsm_version=%', event_name, fsm_name_param, fsm_version_param;
-		
-		ELSIF array_length(all_transition_records, 1) > 1 THEN
-			
-			RAISE NOTICE 'Number of transition_records found: %', array_length(all_transition_records, 1);
-			
-			-- method 1: temp solution
-			-- RAISE NOTICE 'SKIP : Evaluating guard : Selecting the first transition_record without guard evaluation for fsm_core.microstep_v2, this is a temporary solution and should be replaced with proper guard evaluation and conflict resolution strategy';  
-			-- transition_record := all_transition_records[1];
-
-			-- method 2: call Evaluate guard conditions again in SQL to find the valid transition record, if multiple records are still valid after evaluation, raise exception
-			RAISE NOTICE 'RUN : Evaluating guard : conditions for all transition_records in SQL to find the valid transition record';
-			SELECT array_agg(t) INTO guard_eval_transition_records
-				FROM fsm_core.select_transitions_with_guard_eval_v2(input_all_transitions := all_transition_records) t;
-
-			RAISE NOTICE 'Number of transition_records after guard evaluation: %', array_length(guard_eval_transition_records, 1);
-			IF guard_eval_transition_records IS NULL OR array_length(guard_eval_transition_records, 1) IS NULL THEN
-				RAISE EXCEPTION 'No valid transitions found after guard evaluation for event_name=%, fsm_name=%, fsm_version=%', event_name, fsm_name_param, fsm_version_param;
-			ELSIF array_length(guard_eval_transition_records, 1) > 1 THEN
-				RAISE NOTICE 'removeConflictingTransitions needed to resolve multiple transitions after guard evaluation for event_name=%, fsm_name=%, fsm_version=%', event_name, fsm_name_param, fsm_version_param;
-				-- In real implementation, we should have a conflict resolution strategy to select one transition record among multiple valid records, here we are just raising exception for demonstration purpose
-
-				
-				RAISE EXCEPTION 'Multiple valid transitions found after guard evaluation for event_name=%, fsm_name=%, fsm_version=%', event_name, fsm_name_param, fsm_version_param;
-			ELSIF array_length(guard_eval_transition_records, 1) = 1 THEN
-				RAISE NOTICE 'One transition_record found after guard evaluation, selecting it for fsm_core.microstep_v2';
-				transition_record := guard_eval_transition_records[1];
-				RAISE NOTICE 'Selected transition_record: %', transition_record;
-
+			-- XState's macrostep: an actor's error that no transition takes
+			-- stops the machine in error (#520).
+			IF cardinality(selected) = 0 AND current_event_name LIKE 'xstate.error.actor.%' THEN
+				result_status := 'error';
+				result_error := current_event;
+				EXIT;
 			END IF;
-
-		ELSIF array_length(all_transition_records, 1) = 1 THEN
-
-			RAISE NOTICE 'One transition_record found, selecting it for fsm_core.microstep_v2';
-			transition_record := all_transition_records[1];
-			RAISE NOTICE 'Selected transition_record: %', transition_record;	
-
 		END IF;
 
-		
+		microstep_result := fsm_core.microstep_v2(
+			transition_records := selected,
+			event_name := current_event_name,
+			state_value_node_set := current_nodes,
+			fsm_name_param := fsm_name_param,
+			fsm_version_param := fsm_version_param
+		);
+		microsteps := microsteps || jsonb_build_array(jsonb_build_object('event', current_event) || microstep_result);
+		current_nodes := ARRAY(SELECT jsonb_array_elements_text(microstep_result->'updated_state_value_node_set'));
+		current_value := microstep_result->'updated_state_value';
 
-	END IF;
-	
+		-- The cycle cap, as the archive decides it: the internal event past
+		-- the limit still ran its microstep.
+		IF internal_event_count > max_internal_events THEN
+			result_status := 'error';
+			result_error := jsonb_build_object(
+				'message', format('Infinite loop: more than %s internal events in a row (last: %s)',
+					max_internal_events, current_event_name)
+			);
+			EXIT;
+		END IF;
 
-	-- Call fsm_core.microstep_v2 and return its JSONB result
-	microstep_result := fsm_core.microstep_v2(
-		transition_record := transition_record,
-		event_name := event_name,
-		state_value_node_set := input_state_value,
-		fsm_name_param := fsm_name_param,
-		fsm_version_param := fsm_version_param
+		-- A top-level final state: the machine is done; nothing more runs.
+		IF COALESCE((microstep_result->>'done')::BOOLEAN, FALSE) THEN
+			is_done := TRUE;
+			result_status := 'done';
+			EXIT;
+		END IF;
+
+		-- The internal queue, drained before the macrostep ends.
+		internal_queue := internal_queue || COALESCE(microstep_result->'raised_events', '[]'::jsonb);
+		EXIT WHEN jsonb_array_length(internal_queue) = 0;
+		current_event := internal_queue->0;
+		internal_queue := internal_queue - 0;
+		internal_event_count := internal_event_count + 1;
+	END LOOP;
+
+	RETURN jsonb_build_object(
+		'updated_state_value', current_value,
+		'updated_state_value_node_set', to_jsonb(current_nodes),
+		'done', is_done,
+		'status', result_status,
+		'error', result_error,
+		'microsteps', microsteps
 	);
-
-	RAISE NOTICE 'microstep_result: %', microstep_result;
-
-	RETURN microstep_result;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -259,7 +416,8 @@ BEGIN
 	RAISE NOTICE 'state_node_set: %', state_node_set;
 
 	
-	-- Call fsm_core.macrostep_v2 and return its JSONB result
+	-- fsm_core.macrostep_v2 runs the event and the done.state cascade it
+	-- raises, and returns the final state and every microstep (#521).
 	macrostep_result := fsm_core.macrostep_v2(
 		event_name := event_name,
 		input_state_value := state_node_set,
