@@ -97,7 +97,6 @@ async function startFleet(): Promise<Fleet> {
     { connectionString },
     {
       syncExecutors: {
-        languages: ["typescript"],
         socketPath: `${dir}/fsmlet.sock`,
       },
       signal: controller.signal,

@@ -15,36 +15,13 @@ import {
 // Nothing listens here, so reaching the database would fail differently.
 const NO_DB = { connectionString: "postgresql://127.0.0.1:1/none" };
 
-for (
-  const [name, syncExecutors, message] of [
-    ["no languages", { languages: [], socketPath: "/tmp/x" }, "at least one"],
-    [
-      "an unknown language",
-      { languages: ["cobol"], socketPath: "/tmp/x" },
-      "isn't one of",
-    ],
-    [
-      "a language twice",
-      { languages: ["python", "python"], socketPath: "/tmp/x" },
-      "twice",
-    ],
-    ["no socket path", { languages: ["python"], socketPath: "" }, "socketPath"],
-  ] as const
-) {
-  Deno.test(`sync worker gateway rejects ${name} before connecting`, async () => {
-    await assertRejects(
-      () =>
-        startSyncWorkerGateway(NO_DB, {
-          syncExecutors: {
-            languages: [...syncExecutors.languages],
-            socketPath: syncExecutors.socketPath,
-          },
-        }),
-      TypeError,
-      message,
-    );
-  });
-}
+Deno.test("sync worker gateway rejects no socket path before connecting", async () => {
+  await assertRejects(
+    () => startSyncWorkerGateway(NO_DB, { syncExecutors: { socketPath: "" } }),
+    TypeError,
+    "socketPath",
+  );
+});
 
 for (
   const [name, timings, message] of [
@@ -65,7 +42,7 @@ for (
     await assertRejects(
       () =>
         startSyncWorkerGateway(NO_DB, {
-          syncExecutors: { languages: ["python"], socketPath: "/tmp/x" },
+          syncExecutors: { socketPath: "/tmp/x" },
           ...timings,
         }),
       TypeError,
@@ -179,7 +156,7 @@ Deno.test(
       }, {
         fsmletId,
         signal: controller.signal,
-        syncExecutors: { languages: ["typescript", "python"], socketPath },
+        syncExecutors: { socketPath },
         executorGraceMs: 100,
       });
       const ts = dial(socketPath);
@@ -236,7 +213,7 @@ Deno.test(
       }, {
         fsmletId,
         signal: controller.signal,
-        syncExecutors: { languages: ["typescript"], socketPath },
+        syncExecutors: { socketPath },
       });
       const ts = dial(socketPath);
       try {

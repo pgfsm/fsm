@@ -572,12 +572,12 @@ pg_cron scheduler ──routes──▶ fsmlet (@pgfsm/sync-worker-gateway) ─�
 
 ### How a project runs it
 
-`@pgfsm/cli create` writes `npm run sync-gateway` (the gateway CLI through npx,
-its executor languages read from `sync-worker/sync-executor-languages.json`) and
-an executor entry per language (`deno task executor`,
-`uv run run_sync_executor.py`). A TypeScript-only project can still run Stage
-3's in-process fsmlet (`deno task dev`); generated TS stubs take the same
-arguments in both (`signature: "spec018"`).
+`@pgfsm/cli create` writes `npm run sync-gateway` (the gateway CLI through npx;
+it accepts an executor of any supported language, #769) and an executor entry
+per language (`deno task executor`, `uv run run_sync_executor.py`). A
+TypeScript-only project can still run Stage 3's in-process fsmlet
+(`deno task dev`); generated TS stubs take the same arguments in both
+(`signature: "spec018"`).
 
 ### Trade-offs
 

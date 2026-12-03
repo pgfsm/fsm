@@ -4,6 +4,8 @@ import type { FsmDefinitionProblem } from "@pgfsm/fsm-engine";
 import type { SyncOperationIdentity } from "./protocol.ts";
 import {
   isSupportedProtocolVersion,
+  isSyncExecutorLanguage,
+  SYNC_EXECUTOR_LANGUAGES,
   SYNC_EXECUTOR_PROTOCOL_VERSION,
 } from "./protocol.ts";
 
@@ -63,7 +65,6 @@ export type CheckDefinitions = (
 ) => Promise<FsmDefinitionProblem[]>;
 
 export type ExecutorRegistryOptions = {
-  expectedLanguages: string[];
   checkDefinitions: CheckDefinitions;
 };
 
@@ -72,8 +73,9 @@ export type ExecutorRegistryOptions = {
  * it's unit-testable; `SyncExecutorServer` feeds it registrations.
  *
  * A registration is accepted or rejected as a whole. It's rejected when its
- * language isn't expected, its protocol's major version isn't this engine's,
- * an FSM version it names is served by another live executor, or the
+ * language isn't a supported sync language (`SYNC_EXECUTOR_LANGUAGES`), its
+ * protocol's major version isn't this engine's, an FSM version it names is
+ * served by another live executor, or the
  * SPEC-006 check finds a problem with one of its FSM versions. Registrations
  * are handled one at a time, so two executors can't both claim a version.
  *
@@ -116,42 +118,6 @@ export class ExecutorRegistry {
    */
   isCurrent(executor: RegisteredExecutor): boolean {
     return this.executors.get(executor.executorId)?.token === executor.token;
-  }
-
-  /** The expected languages with no registered executor, in order. */
-  missingLanguages(): string[] {
-    const present = new Set(
-      [...this.executors.values()].map((e) => e.language),
-    );
-    return this.options.expectedLanguages.filter((l) => !present.has(l));
-  }
-
-  /** Whether every expected language has a registered executor. */
-  get complete(): boolean {
-    return this.missingLanguages().length === 0;
-  }
-
-  /**
-   * Resolves once every expected language has a registered executor;
-   * rejects with `signal.reason` if `signal` aborts first.
-   */
-  whenComplete(signal?: AbortSignal): Promise<void> {
-    if (this.complete) return Promise.resolve();
-    if (signal?.aborted) return Promise.reject(signal.reason);
-    return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        this.listeners.delete(check);
-        reject(signal?.reason);
-      };
-      const check = () => {
-        if (!this.complete) return;
-        this.listeners.delete(check);
-        signal?.removeEventListener("abort", onAbort);
-        resolve();
-      };
-      this.listeners.add(check);
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
   }
 
   /** Calls `listener` after every accepted registration and disconnect. */
@@ -205,15 +171,13 @@ export class ExecutorRegistry {
   ): Promise<RegistrationResult> {
     const { executorId, language } = registration;
     const problems: RegistrationProblem[] = [];
-    if (!this.options.expectedLanguages.includes(language)) {
+    if (!isSyncExecutorLanguage(language)) {
       problems.push({
         kind: "unexpected_language",
         fsmName: "",
         fsmVersion: "",
-        message: `language ${
-          JSON.stringify(language)
-        } isn't one of this fsmlet's syncExecutors (${
-          this.options.expectedLanguages.join(", ")
+        message: `language ${JSON.stringify(language)} isn't a sync language (${
+          SYNC_EXECUTOR_LANGUAGES.join(", ")
         })`,
       });
     }

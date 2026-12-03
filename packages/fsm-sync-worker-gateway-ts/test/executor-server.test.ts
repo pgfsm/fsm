@@ -24,7 +24,6 @@ async function waitFor(condition: () => boolean, timeoutMs = 2_000) {
 }
 
 async function withServer(
-  expectedLanguages: string[],
   checkDefinitions: CheckDefinitions,
   fn: (ctx: {
     socketPath: string;
@@ -34,10 +33,7 @@ async function withServer(
 ) {
   const dir = await Deno.makeTempDir();
   const socketPath = `${dir}/fsmlet.sock`;
-  const registry = new ExecutorRegistry({
-    expectedLanguages,
-    checkDefinitions,
-  });
+  const registry = new ExecutorRegistry({ checkDefinitions });
   const server = new SyncExecutorServer({ socketPath, registry });
   await server.listen();
   try {
@@ -57,72 +53,64 @@ Deno.test({
   ...opts,
   name: "an accepted executor gets RegisterAck and keeps its stream",
   fn: () =>
-    withServer(
-      ["typescript"],
-      noProblems,
-      async ({ socketPath, registry, server }) => {
-        const executor = dial(socketPath);
-        try {
-          executor.send(register("ts-1", "typescript"));
-          const ack = await ackOf(executor);
-          assertEquals(ack.accepted, true);
-          assertEquals(ack.engineProtocolVersion, "1.0");
-          assertEquals(ack.problems, []);
-          assert(registry.complete);
-          assert(server.session("ts-1"));
-          // Heartbeats are accepted and change nothing.
-          executor.send({
-            case: "heartbeat",
-            value: new Heartbeat({ executorId: "ts-1" }),
-          });
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          assert(registry.complete);
-        } finally {
-          executor.close();
-        }
-      },
-    ),
+    withServer(noProblems, async ({ socketPath, registry, server }) => {
+      const executor = dial(socketPath);
+      try {
+        executor.send(register("ts-1", "typescript"));
+        const ack = await ackOf(executor);
+        assertEquals(ack.accepted, true);
+        assertEquals(ack.engineProtocolVersion, "1.0");
+        assertEquals(ack.problems, []);
+        assert(registry.list().length === 1);
+        assert(server.session("ts-1"));
+        // Heartbeats are accepted and change nothing.
+        executor.send({
+          case: "heartbeat",
+          value: new Heartbeat({ executorId: "ts-1" }),
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        assert(registry.list().length === 1);
+      } finally {
+        executor.close();
+      }
+    }),
 });
 
 Deno.test({
   ...opts,
   name: "a rejected executor gets every problem and its stream ends",
   fn: () =>
-    withServer(
-      ["typescript"],
-      () =>
-        Promise.resolve([{
-          fsm_name: "creditCheck",
-          fsm_version: "v01",
-          reason: "unimplemented",
-          detail: "no implementation for guard allSucceeded",
-        }]),
-      async ({ socketPath, registry }) => {
-        const executor = dial(socketPath);
-        try {
-          executor.send(register("ts-1", "typescript"));
-          const ack = await ackOf(executor);
-          assertEquals(ack.accepted, false);
-          assertEquals(ack.problems.map((p) => ({ ...p })), [{
-            kind: Number(RegistrationProblemKind.UNIMPLEMENTED),
-            fsmName: "creditCheck",
-            fsmVersion: "v01",
-            message: "no implementation for guard allSucceeded",
-          }]);
-          assert((await executor.next()).done);
-          assert(!registry.complete);
-        } finally {
-          executor.close();
-        }
-      },
-    ),
+    withServer(() =>
+      Promise.resolve([{
+        fsm_name: "creditCheck",
+        fsm_version: "v01",
+        reason: "unimplemented",
+        detail: "no implementation for guard allSucceeded",
+      }]), async ({ socketPath, registry }) => {
+      const executor = dial(socketPath);
+      try {
+        executor.send(register("ts-1", "typescript"));
+        const ack = await ackOf(executor);
+        assertEquals(ack.accepted, false);
+        assertEquals(ack.problems.map((p) => ({ ...p })), [{
+          kind: Number(RegistrationProblemKind.UNIMPLEMENTED),
+          fsmName: "creditCheck",
+          fsmVersion: "v01",
+          message: "no implementation for guard allSucceeded",
+        }]);
+        assert((await executor.next()).done);
+        assert(registry.list().length === 0);
+      } finally {
+        executor.close();
+      }
+    }),
 });
 
 Deno.test({
   ...opts,
   name: "a stream that doesn't start with register is refused",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath }) => {
+    withServer(noProblems, async ({ socketPath }) => {
       const executor = dial(socketPath);
       try {
         executor.send({
@@ -144,12 +132,12 @@ Deno.test({
   ...opts,
   name: "an executor that disconnects is unregistered",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath, registry }) => {
+    withServer(noProblems, async ({ socketPath, registry }) => {
       const executor = dial(socketPath);
       executor.send(register("ts-1", "typescript"));
       assertEquals((await ackOf(executor)).accepted, true);
       executor.close();
-      await waitFor(() => !registry.complete);
+      await waitFor(() => registry.list().length === 0);
       assertEquals(registry.servedModules(), []);
     }),
 });
@@ -158,13 +146,13 @@ Deno.test({
   ...opts,
   name: "Unregister ends the registration",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath, registry }) => {
+    withServer(noProblems, async ({ socketPath, registry }) => {
       const executor = dial(socketPath);
       try {
         executor.send(register("ts-1", "typescript"));
         assertEquals((await ackOf(executor)).accepted, true);
         executor.send({ case: "unregister", value: { executorId: "ts-1" } });
-        await waitFor(() => !registry.complete);
+        await waitFor(() => registry.list().length === 0);
       } finally {
         executor.close();
       }
@@ -175,7 +163,7 @@ Deno.test({
   ...opts,
   name: "a restarted executor with the same id replaces its old session",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath, registry }) => {
+    withServer(noProblems, async ({ socketPath, registry }) => {
       const old = dial(socketPath);
       const restarted = dial(socketPath);
       try {
@@ -188,7 +176,7 @@ Deno.test({
         // ...and its closing doesn't unregister the replacement.
         old.close();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        assert(registry.complete);
+        assert(registry.list().length === 1);
       } finally {
         old.close();
         restarted.close();
@@ -201,7 +189,6 @@ Deno.test({
   name: "a second executor can't take an FSM version already served",
   fn: () =>
     withServer(
-      ["typescript", "python"],
       noProblems,
       async ({ socketPath }) => {
         const ts = dial(socketPath);
@@ -228,7 +215,7 @@ Deno.test({
   ...opts,
   name: "an invalid Register is refused with INVALID_ARGUMENT",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath }) => {
+    withServer(noProblems, async ({ socketPath }) => {
       const executor = dial(socketPath);
       try {
         executor.send({
@@ -265,7 +252,6 @@ Deno.test({
     const server = new SyncExecutorServer({
       socketPath,
       registry: new ExecutorRegistry({
-        expectedLanguages: ["typescript"],
         checkDefinitions: noProblems,
       }),
     });
@@ -285,7 +271,7 @@ Deno.test({
   name:
     "a request with a malformed :authority is served, and the server keeps running (#756)",
   fn: () =>
-    withServer(["typescript"], noProblems, async ({ socketPath, server }) => {
+    withServer(noProblems, async ({ socketPath, server }) => {
       // grpc-core's default for a unix: target: the percent-encoded path.
       // Before #756 connect-node threw on it outside any promise, which ended
       // the process.

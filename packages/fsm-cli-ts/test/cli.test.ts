@@ -183,11 +183,10 @@ Deno.test("create lays out the project with all four async-worker languages and 
       "fsm-sync-worker-gateway-ts",
     )} -- pgfsm-sync-worker-gateway`,
   );
-  // The languages `npm run sync-gateway` accepts: this project's FSM is
-  // TypeScript.
+  // No languages file (#769): the gateway accepts any supported language.
   assertEquals(
-    await readJson(join(APP, "sync-worker/sync-executor-languages.json")),
-    ["typescript"],
+    await exists(join(APP, "sync-worker/sync-executor-languages.json")),
+    false,
   );
   const readme = await Deno.readTextFile(join(APP, "README.md"));
   const runStack = readme.slice(readme.indexOf("## Run the stack"));
@@ -411,10 +410,6 @@ Deno.test("add --force after the source gains a guard creates its stub and impor
 
 // --- One sync language per FSM version, executor mode (SPEC-018, #740) ---
 
-/** sync-worker/sync-executor-languages.json, which `npm run sync-gateway` reads. */
-const languagesOf = async (project: string) =>
-  await readJson(join(project, "sync-worker/sync-executor-languages.json"));
-
 Deno.test("create --sync-lang python writes Python sync logic and the fsmlet that accepts its executor", async () => {
   const project = join(ROOT, "py-project");
   const r = await pgfsm([
@@ -444,21 +439,25 @@ Deno.test("create --sync-lang python writes Python sync logic and the fsmlet tha
     await exists(join(project, "sync-worker/typescript/credit")),
     false,
   );
-  // The fsmlet is a tool (#762): `npm run sync-gateway`, accepting the
-  // languages the compiler lists, here Python. No project file imports it.
+  // The fsmlet is a tool (#762), `npm run sync-gateway`, with no language
+  // setting: it accepts any supported executor language (#769). No project
+  // file imports it.
   const ts = join(project, "sync-worker/typescript");
-  assertEquals(await languagesOf(project), ["python"]);
   assertEquals(await exists(join(ts, "run-sync-gateway.ts")), false);
+  assertEquals(
+    await exists(join(project, "sync-worker/sync-executor-languages.json")),
+    false,
+  );
   const pkg = await readJson(join(project, "package.json"));
-  assertStringIncludes(
+  assert(
+    pkg.scripts["sync-gateway"].endsWith("-- pgfsm-sync-worker-gateway"),
     pkg.scripts["sync-gateway"],
-    "-- pgfsm-sync-worker-gateway --languages-file sync-worker/sync-executor-languages.json",
   );
   const readme = await Deno.readTextFile(join(project, "README.md"));
   assertStringIncludes(readme, "npm run sync-gateway");
   assertStringIncludes(readme, "uv run run_sync_executor.py");
 
-  // A TypeScript FSM next to it: the fsmlet now accepts both languages.
+  // A TypeScript FSM next to it, in its own language.
   const added = await pgfsm(
     ["add", join(DESIGNS, "tree")],
     project,
@@ -467,7 +466,6 @@ Deno.test("create --sync-lang python writes Python sync logic and the fsmlet tha
   assert(
     await exists(join(ts, "loan/v01/sync-operation-registry.generated.ts")),
   );
-  assertEquals(await languagesOf(project), ["python", "typescript"]);
 
   // credit/v01 is Python: asking for TypeScript is refused, naming it.
   const conflict = await pgfsm(

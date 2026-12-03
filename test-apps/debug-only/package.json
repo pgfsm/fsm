@@ -7,6 +7,6 @@
     "api:key": "npx -y @pgfsm/api@0.1.0 key bootstrap --name local-admin",
     "db:load": "npx -y @pgfsm/ctl@0.1.0 fsm load fsm",
     "gateway": "npx -y -p @pgfsm/async-worker-gateway@0.6.0 -- async-operation-worker-gateway --ensure-queue-on-register",
-    "sync-gateway": "npx -y -p @pgfsm/sync-worker-gateway@0.1.0 -- pgfsm-sync-worker-gateway --languages-file sync-worker/sync-executor-languages.json"
+    "sync-gateway": "npx -y -p @pgfsm/sync-worker-gateway@0.1.0 -- pgfsm-sync-worker-gateway"
   }
 }

@@ -28,7 +28,6 @@ const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function setup(graceMs: number) {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["python"],
     checkDefinitions: () => Promise.resolve([]),
   });
   const changes: FsmModule[][] = [];

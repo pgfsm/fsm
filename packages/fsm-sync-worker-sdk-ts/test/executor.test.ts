@@ -82,7 +82,6 @@ async function startFsmlet(
   checkDefinitions: CheckDefinitions = () => Promise.resolve([]),
 ): Promise<Fsmlet> {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions,
   });
   const server = new SyncExecutorServer({ socketPath, registry });

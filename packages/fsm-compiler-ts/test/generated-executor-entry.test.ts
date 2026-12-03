@@ -21,13 +21,14 @@ Deno.test("a generated TypeScript project's entry points type-check against @pgf
       root,
     );
     const dir = `${root}/sync-worker/typescript`;
-    // What `npm run sync-gateway` accepts (#762).
-    assertEquals(
-      await Deno.readTextFile(
-        `${root}/sync-worker/sync-executor-languages.json`,
-      ),
-      '["typescript"]\n',
-    );
+    // No languages file since #769: the gateway accepts any language.
+    let languagesFile = true;
+    try {
+      await Deno.stat(`${root}/sync-worker/sync-executor-languages.json`);
+    } catch {
+      languagesFile = false;
+    }
+    assertEquals(languagesFile, false);
     await Deno.remove(`${dir}/deno.json`);
     const { code, stderr } = await new Deno.Command(Deno.execPath(), {
       args: [

@@ -1,4 +1,4 @@
-import { assert, assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import {
   type CheckDefinitions,
   type ExecutorRegistration,
@@ -25,15 +25,11 @@ function registration(
   };
 }
 
-Deno.test("accepts an expected language and serves its FSM versions", async () => {
-  const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
-    checkDefinitions: noProblems,
-  });
-  assert(!registry.complete);
+Deno.test("accepts an executor and serves its FSM versions", async () => {
+  const registry = new ExecutorRegistry({ checkDefinitions: noProblems });
+  assertEquals(registry.list(), []);
   const result = await registry.register(registration());
   assert(result.accepted);
-  assert(registry.complete);
   assertEquals(registry.servedModules(), [
     { fsm_name: "creditCheck", fsm_version: "v01" },
   ]);
@@ -46,62 +42,49 @@ Deno.test("accepts an expected language and serves its FSM versions", async () =
   assertEquals(registry.executorFor("creditCheck", "v01")?.executorId, "ts-1");
 });
 
-Deno.test("is complete only once every expected language registered", async () => {
-  const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript", "python"],
-    checkDefinitions: noProblems,
-  });
-  let resolved = false;
-  const done = registry.whenComplete().then(() => resolved = true);
-  await registry.register(registration());
-  await Promise.resolve();
-  assertEquals(registry.missingLanguages(), ["python"]);
-  assert(!resolved);
-  await registry.register(registration({
-    executorId: "py-1",
-    language: "python",
-    fsmVersions: [{
-      fsmName: "carVitals",
-      fsmVersion: "v01",
-      fsmJsonDigest: "def",
-      operations: [],
-    }],
-  }));
-  await done;
-  assert(resolved);
-  assertEquals(registry.servedModules().length, 2);
+Deno.test("accepts every supported sync language, with no configuration", async () => {
+  const registry = new ExecutorRegistry({ checkDefinitions: noProblems });
+  for (
+    const [i, language] of ["typescript", "python", "rust", "go"].entries()
+  ) {
+    const result = await registry.register(registration({
+      executorId: `${language}-1`,
+      language,
+      fsmVersions: [{
+        fsmName: "creditCheck",
+        fsmVersion: `v0${i + 1}`,
+        fsmJsonDigest: "abc",
+        operations: [],
+      }],
+    }));
+    assert(result.accepted, language);
+  }
+  assertEquals(registry.list().map((e) => e.language), [
+    "typescript",
+    "python",
+    "rust",
+    "go",
+  ]);
+  assertEquals(registry.servedModules().length, 4);
 });
 
-Deno.test("whenComplete rejects with the signal's reason on abort", async () => {
+Deno.test("rejects an unknown language and a wrong protocol major", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
-    checkDefinitions: noProblems,
-  });
-  const controller = new AbortController();
-  const waiting = registry.whenComplete(controller.signal);
-  controller.abort(new Error("stopping"));
-  await assertRejects(() => waiting, Error, "stopping");
-});
-
-Deno.test("rejects an unexpected language and a wrong protocol major", async () => {
-  const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: noProblems,
   });
   const result = await registry.register(
-    registration({ language: "python", protocolVersion: "2.0" }),
+    registration({ language: "cobol", protocolVersion: "2.0" }),
   );
   assert(!result.accepted);
   assertEquals(result.problems.map((p) => p.kind), [
     "unexpected_language",
     "protocol_version",
   ]);
-  assert(!registry.complete);
+  assertEquals(registry.list(), []);
 });
 
 Deno.test("accepts any minor of the same protocol major", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: noProblems,
   });
   const result = await registry.register(
@@ -112,7 +95,6 @@ Deno.test("accepts any minor of the same protocol major", async () => {
 
 Deno.test("rejects an FSM version another executor already serves", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript", "python"],
     checkDefinitions: noProblems,
   });
   assert((await registry.register(registration())).accepted);
@@ -132,7 +114,6 @@ Deno.test("concurrent registrations can't both claim a version", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => release = resolve);
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript", "python"],
     // The first check waits, so the second registration arrives meanwhile.
     checkDefinitions: async () => {
       await gate;
@@ -150,7 +131,6 @@ Deno.test("concurrent registrations can't both claim a version", async () => {
 
 Deno.test("maps SPEC-006 problems and rejects the whole registration", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: () =>
       Promise.resolve([{
         fsm_name: "creditCheck",
@@ -173,7 +153,6 @@ Deno.test("maps SPEC-006 problems and rejects the whole registration", async () 
 Deno.test("passes digests and operations to the definition check", async () => {
   const seen: unknown[] = [];
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: (modules, digests, operations) => {
       seen.push(modules, digests, operations);
       return Promise.resolve([]);
@@ -194,7 +173,6 @@ Deno.test("passes digests and operations to the definition check", async () => {
 
 Deno.test("a re-registration with the same executorId replaces the old one", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: noProblems,
   });
   const first = await registry.register(registration());
@@ -204,15 +182,14 @@ Deno.test("a re-registration with the same executorId replaces the old one", asy
   assert(registry.isCurrent(second.executor));
   // The old session ending must not remove its replacement.
   registry.unregister(first.executor);
-  assert(registry.complete);
+  assertEquals(registry.list().length, 1);
   registry.unregister(second.executor);
-  assert(!registry.complete);
+  assertEquals(registry.list(), []);
   assertEquals(registry.servedModules(), []);
 });
 
 Deno.test("onChange fires on registration and disconnect", async () => {
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["typescript"],
     checkDefinitions: noProblems,
   });
   let changes = 0;
