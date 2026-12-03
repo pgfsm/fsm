@@ -116,12 +116,11 @@ const SCENARIOS: Scenario[] = [
   },
   {
     // Lazy guard selection in parallel regions: R1 takes B (isTrue), and
-    // throwsIfCalled after it is never evaluated. (R2, whose fallback is
-    // unguarded, stays in Start today in every way, unlike XState, where both
-    // regions take GO: compared as is until #759.)
+    // throwsIfCalled after it is never evaluated; R2 falls through its false
+    // guard to the unguarded Y. Both regions take GO in one microstep (#759).
     name: "regions",
     events: [{ type: "PICK" }, { type: "GO" }],
-    done: stateHas("B"),
+    done: stateHas("B", "Y"),
   },
   {
     // An `after` delay named by a delay function.

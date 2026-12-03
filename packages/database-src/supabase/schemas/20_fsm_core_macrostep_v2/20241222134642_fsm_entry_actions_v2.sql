@@ -435,11 +435,13 @@ $$ LANGUAGE plpgsql;
 -- actions each entered state brings are picked by enter_states_v2, as
 -- XState's enterStates does (#518).
 DROP FUNCTION IF EXISTS fsm_core.compute_entry_actions_v2(fsm_core.fsm_transitions, TEXT, TEXT, BOOLEAN);
+-- compute_entry_set_v2 takes every transition of the microstep, not one (#759).
+DROP FUNCTION IF EXISTS fsm_core.compute_entry_set_v2(fsm_core.fsm_transitions, TEXT, TEXT, BOOLEAN);
 
-CREATE OR REPLACE FUNCTION fsm_core.compute_entry_set_v2(transition_record fsm_core.fsm_transitions, fsm_name_param TEXT, fsm_version_param TEXT, is_initial_transition BOOLEAN)
+CREATE OR REPLACE FUNCTION fsm_core.compute_entry_set_v2(transition_records fsm_core.fsm_transitions[], fsm_name_param TEXT, fsm_version_param TEXT, is_initial_transition BOOLEAN)
 RETURNS JSONB AS $$
--- XState's computeEntrySet (packages/core/src/stateUtils.ts) for one
--- transition:
+-- XState's computeEntrySet (packages/core/src/stateUtils.ts) for the
+-- microstep's transitions (#759):
 --
 --   for (const t of transitions) {
 --     const domain = getTransitionDomain(t, historyValue);
@@ -462,7 +464,12 @@ RETURNS JSONB AS $$
 -- states_for_default_entry (statesForDefaultEntry), for enter_states_v2. The
 -- domain is the stored computed_transition_domain_lca
 -- (get_transition_domain_v2). History states are not supported.
+--
+-- statesToEnter and statesForDefaultEntry are Sets shared by every
+-- transition; here they are lists that may repeat a state, which
+-- enter_states_v2 enters once.
 DECLARE
+    transition_record fsm_core.fsm_transitions;
     sanitized_source_ltree LTREE;
     sanitized_target_ltree_array LTREE[];
     sanitized_target_state TEXT;
@@ -520,14 +527,17 @@ BEGIN
     END IF;
     
     -- No transition: nothing is entered.
-    IF transition_record IS NULL THEN
+    IF COALESCE(cardinality(transition_records), 0) = 0 THEN
         RETURN jsonb_build_object(
             'states_to_enter', '[]'::jsonb,
             'states_for_default_entry', '[]'::jsonb
         );
     END IF;
-    
-    
+
+    -- for (const t of transitions)
+    FOREACH transition_record IN ARRAY transition_records LOOP
+    CONTINUE WHEN transition_record IS NULL;
+
     sanitized_source_ltree := transition_record.computed_sanitized_source_ltree;
    
     sanitized_target_ltree_array := transition_record.computed_sanitized_target_ltree_array;
@@ -651,6 +661,8 @@ BEGIN
         END LOOP;
     END IF;
 
+    END LOOP; -- for (const t of transitions)
+
     RAISE NOTICE 'Final states_to_enter before dedup: %', states_to_enter;
     RAISE NOTICE 'Final states_for_default_entry before dedup: %', states_for_default_entry;
   
@@ -734,15 +746,19 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+-- enter_states_v2 takes every transition of the microstep, not one (#759).
+DROP FUNCTION IF EXISTS fsm_core.enter_states_v2(fsm_core.fsm_transitions, TEXT[], BOOLEAN, TEXT, TEXT);
+
 CREATE OR REPLACE FUNCTION fsm_core.enter_states_v2(
-    transition_record fsm_core.fsm_transitions,
+    transition_records fsm_core.fsm_transitions[],
     state_node_set TEXT[],
     is_initial BOOLEAN,
     fsm_name_param TEXT,
     fsm_version_param TEXT
 )
 RETURNS JSONB AS $$
--- XState's enterStates (packages/core/src/stateUtils.ts) for one transition:
+-- XState's enterStates (packages/core/src/stateUtils.ts) for the microstep's
+-- transitions (conflicts already removed, #759):
 --
 --   computeEntrySet(filteredTransitions, historyValue, statesForDefaultEntry, statesToEnter);
 --   if (isInitial) statesForDefaultEntry.add(snapshot.machine.root);
@@ -805,7 +821,7 @@ BEGIN
     -- if (isInitial) statesForDefaultEntry.add(snapshot.machine.root): on the
     -- initial step compute_entry_set_v2 already counts the root as one.
     entry_set := fsm_core.compute_entry_set_v2(
-        transition_record := transition_record,
+        transition_records := transition_records,
         fsm_name_param := fsm_name_param,
         fsm_version_param := fsm_version_param,
         is_initial_transition := is_initial
@@ -920,7 +936,7 @@ BEGIN
     LIMIT 1;
 
     RETURN fsm_core.enter_states_v2(
-        transition_record := transition_record,
+        transition_records := CASE WHEN transition_record IS NULL THEN ARRAY[]::fsm_core.fsm_transitions[] ELSE ARRAY[transition_record] END,
         state_node_set := ARRAY[]::TEXT[],
         is_initial := event_name = 'initialTransition_event',
         fsm_name_param := fsm_name_param,

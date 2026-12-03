@@ -16,8 +16,8 @@ select has_column('fsm_core', 'ancestor_states_result_v2', 'ancestor_states_to_e
 select has_column('fsm_core', 'ancestor_states_result_v2', 'ancestor_states_for_default_entry', 'has ancestor_states_for_default_entry field');
 select has_function('fsm_core', 'get_ancestor_states_for_entry_v2', ARRAY['text[]', 'text', 'text', 'text'],
   'get_ancestor_states_for_entry_v2(text[], text, text, text) exists');
-select has_function('fsm_core', 'compute_entry_set_v2', ARRAY['fsm_core.fsm_transitions', 'text', 'text', 'boolean'],
-  'compute_entry_set_v2(fsm_transitions, text, text, boolean) exists');
+select has_function('fsm_core', 'compute_entry_set_v2', ARRAY['fsm_core.fsm_transitions[]', 'text', 'text', 'boolean'],
+  'compute_entry_set_v2(fsm_transitions[], text, text, boolean) exists: every transition of the microstep (#759)');
 select hasnt_function('fsm_core', 'compute_entry_actions_v2', ARRAY['fsm_core.fsm_transitions', 'text', 'text', 'boolean'],
   'compute_entry_actions_v2 is now compute_entry_set_v2 (computeEntrySet); enter_states_v2 picks the actions (#518)');
 
@@ -67,14 +67,14 @@ select results_eq(
 );
 select results_eq(
   $$ select fsm_core.compute_entry_set_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'GO_C2' and fsm_name = 'enact' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'GO_C2' and fsm_name = 'enact' and fsm_version = 'v1')],
        'enact', 'v1', false) $$,
   $$ values ('{"states_to_enter": ["r.c2"], "states_for_default_entry": ["r.c2"]}'::jsonb) $$,
   'a transition straight to an atomic sibling only enters that one state'
 );
 select results_eq(
   $$ select fsm_core.compute_entry_set_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'GO_C1' and fsm_name = 'enact' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'GO_C1' and fsm_name = 'enact' and fsm_version = 'v1')],
        'enact', 'v1', false) $$,
   $$ values ('{"states_to_enter": ["r.c1", "r.c1.a"], "states_for_default_entry": ["r.c1", "r.c1.a"]}'::jsonb) $$,
   'a transition to a compound target also enters its initial descendant chain'
@@ -87,7 +87,7 @@ select results_eq(
 select results_eq(
   $$ select fsm_core.compute_entry_set_v2(NULL, 'enact', 'v1', false) $$,
   $$ values ('{"states_to_enter": [], "states_for_default_entry": []}'::jsonb) $$,
-  'a NULL transition record on a non-initial transition enters nothing'
+  'no transitions (NULL) on a non-initial step enters nothing'
 );
 
 -- enter_states_v2 is XState's enterStates: the states to enter in order, each
@@ -95,7 +95,7 @@ select results_eq(
 select results_eq(
   $$ select jsonb_build_object('entry', r->'entry_actions', 'initial', r->'initial_actions', 'nodes', r->'state_node_set')
      from (select fsm_core.enter_states_v2(
-       (select t from fsm_core.fsm_transitions t where event_type = 'GO_C1' and fsm_name = 'enact' and fsm_version = 'v1'),
+       ARRAY[(select t from fsm_core.fsm_transitions t where event_type = 'GO_C1' and fsm_name = 'enact' and fsm_version = 'v1')],
        ARRAY['r'], false, 'enact', 'v1') as r) s $$,
   $$ values ('{"entry": [
        {"type": "enterC1", "fsm_order": 2, "action_type": "entry", "parentFsmName": "enact", "parentFsmVersion": "v1"},

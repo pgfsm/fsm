@@ -206,7 +206,8 @@ Details decided with it:
   `fsm.json` either. The `after` delayed raise the compiler generates is a
   separate bug (#516).
 - **Several transitions per microstep** (one per parallel region): selection
-  keeps "the first runs, with a warning" (#510) until a later spec.
+  keeps "the first runs, with a warning" (#510) until a later spec. _(Since
+  done: `microstep_v2` takes every selected transition, #759.)_
 - **Wildcard event descriptors** (`*`, `foo.*`).
 - **A final state's `output` as `done.state` event data.**
 - **History states.**
@@ -238,49 +239,67 @@ Details decided with it:
 
 ## Acceptance criteria
 
+Status (2026-12-03): (a)–(c) and (e) shipped in #529 (#518, #519, #520) and
+#522; the SQL path (#521) is open. Each ticked item names the test that covers
+it.
+
 `microstep_v2` (pgTAP):
 
-- [ ] Entering a final state whose parent is compound returns `raised_events` =
-      `[xstate.done.state.<parent>]`.
-- [ ] When the last region of a parallel state enters a final state, it returns
+- [x] Entering a final state whose parent is compound returns `raised_events` =
+      `[xstate.done.state.<parent>]`. _(`…_fsm_microstep_v2.sql` pgTAP)_
+- [x] When the last region of a parallel state enters a final state, it returns
       `done.state.<region>` and then `done.state.<parallel>`, and cascades
-      through nested parallel states.
-- [ ] When several regions enter final states in the same microstep, the
-      parallel state's `done.state` appears once.
-- [ ] Entering a non-final state, or a final state while another region isn't
-      final, raises nothing for the parallel state.
-- [ ] Reaching a top-level final state returns `done: true`, the remaining
+      through nested parallel states. _(`…_fsm_microstep_v2.sql` pgTAP)_
+- [x] When several regions enter final states in the same microstep, the
+      parallel state's `done.state` appears once. _(`…_fsm_microstep_v2.sql`
+      pgTAP: on the initial step, and since #759 on one event moving every
+      region)_
+- [x] Entering a non-final state, or a final state while another region isn't
+      final, raises nothing for the parallel state. _(`…_fsm_microstep_v2.sql`
+      pgTAP)_
+- [x] Reaching a top-level final state returns `done: true`, the remaining
       states' exit actions (deepest first) and their invokes as cancels.
+      _(`…_fsm_microstep_v2.sql` pgTAP)_
 
 The archive and the internal queue (pgTAP):
 
-- [ ] The archive appends `raised_events` to `internal_event_queue` in the same
+- [x] The archive appends `raised_events` to `internal_event_queue` in the same
       transaction as the state; a rolled-back archive leaves both unchanged.
-- [ ] Processing an internal event removes it from the head of the queue, and no
-      pgmq message is archived.
-- [ ] Each internal event is logged with `source = internal`.
-- [ ] Past the cycle cap, the status becomes `error` with an infinite-loop
-      message.
+      _(`…_archive_from_fsm_instance_worker_v2.sql` pgTAP covers the append;
+      both writes are in the one archive function call, so they commit or roll
+      back together; no test rolls one back explicitly)_
+- [x] Processing an internal event removes it from the head of the queue, and no
+      pgmq message is archived. _(archive pgTAP)_
+- [x] Each internal event is logged with `source = internal`. _(archive pgTAP:
+      `event_source = internal`)_
+- [x] Past the cycle cap, the status becomes `error` with an infinite-loop
+      message. _(archive pgTAP: the 101st internal event in a row)_
 
 The worker:
 
-- [ ] Internal events are taken before pgmq messages (test: a `CANCEL` queued
+- [x] Internal events are taken before pgmq messages (test: a `CANCEL` queued
       behind the event that finishes the last region doesn't overtake the
-      `done.state`).
-- [ ] An unhandled `xstate.error.actor.*` event sets status `error` and stops
-      the instance's worker.
+      `done.state`). _(`fsm-engine-ts/test/internal-events.test.ts`:
+      `takeNextEvent` takes an internal event before a pgmq message queued
+      behind it)_
+- [x] An unhandled `xstate.error.actor.*` event sets status `error` and stops
+      the instance's worker. _(archive pgTAP: status `error` saves the error and
+      clears the internal queue; the worker's stop is in `fsmworker.ts`, with no
+      unit test of its own)_
 
 End to end:
 
-- [ ] **`loadTest`:** 10/10 instances reach `Finished` and `done`, with
-      `recordFinished` run, and no hand-sent `done.state` (#458).
-- [ ] **`creditCheck` v01:** after `Submit`, the instance moves past
-      `CheckingCreditScores` with no hand-sent `done.state`.
+- [x] **`loadTest`:** 10/10 instances reach `Finished` and `done`, with
+      `recordFinished` run, and no hand-sent `done.state` (#458). _(#522)_
+- [x] **`creditCheck` v01:** after `Submit`, the instance moves past
+      `CheckingCreditScores` with no hand-sent `done.state`. _(#522)_
 
 The SQL path:
 
 - [ ] `macrostep_v2` / `fsm_worker_v2` raise and process `done.state` the same
-      way; their pgTAP shows the same cascade as the worker's.
+      way; their pgTAP shows the same cascade as the worker's. _(Open: #521. The
+      SQL `macrostep_v2` also still passes a single transition to
+      `microstep_v2`, unlike the engine since #759.)_
 
 ## Implementation
 

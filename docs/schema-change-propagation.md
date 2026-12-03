@@ -40,24 +40,66 @@ package's own `CLAUDE.md` for the exact commands.
 
 ## B. Editing a SQL file under `packages/database-src/supabase/schemas/`
 
-1. **Regenerate the migration + DB types**, from `packages/database-src/`:
-   `npm run supabase:restart:with:diff:withUpgradeScript:<patch|minor|major>`
-   (or `scripts/supabase-restart-with-diff.ts` directly). This restarts the
-   local Supabase instance, diffs the declarative schema into a new file under
-   `supabase/migrations/`, and regenerates
-   `packages/database-src/generated/database.types.ts`.
+1. **Create the new fsm_core version: migration, DB types and full scripts.**
+   Every schema change is a new fsm_core version, and every version ships three
+   files that are committed together: the upgrade script
+   `supabase/migrations/<timestamp>_fsm_core--<from>--<to>.sql` and the two full
+   scripts `all-output/fsm_core--<to>.sql` and
+   `all-output-with-prerequisite-check/fsm_core--<to>.sql`, which releases and
+   CI's install test build from. From `packages/database-src/`, one command does
+   all of it:
+
+   ```bash
+   npm run generateBothPgextAndFullsqlscript -- <patch|minor|major>
+   ```
+
+   It runs `supabase-restart-with-diff.ts <bump>` (restarts the local Supabase,
+   sets `fsm_core.version()`, diffs the declarative schema into the upgrade
+   script with its `require_version` preamble, regenerates
+   `packages/database-src/generated/database.types.ts`), then
+   `supabase-dump-for-full-version.ts --version <to>` (the two full scripts).
+   Pick the bump by compatibility: a new or changed function that older callers
+   can still use is `minor`; a removed or incompatible one is `major`.
+
+   **Already ran only the diff?** If you ran
+   `npm run supabase:restart:with:diff:withUpgradeScript:<bump>` (or
+   `supabase-restart-with-diff.ts`) on its own, don't run the combined script
+   afterwards: it would create _another_ version. Dump the full scripts for the
+   version you just created instead:
+   `deno run --allow-all supabase-dump-for-full-version.ts --version <to>`.
+
+   **The diff doesn't capture everything.** Add by hand to the upgrade script
+   (see `packages/database-src/CLAUDE.md`'s Access control section): role
+   blocks, function `EXECUTE` grants and the revoke-from-`PUBLIC` loop. A new or
+   recreated function (a changed signature is a drop and create) is executable
+   by `PUBLIC` until that loop runs. Then edit the matching lists in
+   `schemas/40_access_control/20261005120100_fsm_core_access_control.sql`; an
+   overloaded function needs its full signature there. If you edited the upgrade
+   script, run `npm run supabase:db:reset` and dump the full scripts again so
+   they match.
+
+   **Before the PR:** `npx supabase test db` (pgTAP), `deno task check:version`,
+   and optionally the release check that the plain-SQL install and
+   `CREATE EXTENSION` agree:
+   `npm run buildBothPgextAndFullsqlscript -- --version <to>`, then
+   `deno run --allow-all compare-pgext-and-fullsqlscript.ts <to>` (Docker; the
+   build output in `pgxn-dist/` and `full-release/` is gitignored).
 
    **Shared-service caveat**: only one worktree can run local Supabase at a time
-   — coordinate before running this (see `AGENTS.md`'s worktree note).
+   — coordinate before running this (see `AGENTS.md`'s worktree note). The
+   restart rebuilds the database from migrations, wiping its data.
 2. **Update `packages/fsm-core-db-ts/`** — the direct consumer of
    `database.types.ts`. Grep the changed function/table name in
    `packages/database-src/generated/database.types.ts` to find its
    `Args`/`Row`/`Returns` shape, then review every TS wrapper function whose
    parameter/return types touch it. Follow that package's `CLAUDE.md` for the
    PG→TS naming rules (strip `_v1`/`_v2`, camelCase, `input_*` param prefix).
-   **No automated `deno check`/test task exists for this package today** — it
-   only has a `dev` task (`deno.json`); verify by hand or via whichever
-   downstream package's own check/test catches the mismatch.
+   Verify with `deno task test` there (its DB tests need `DATABASE_URL`, e.g.
+   the local Supabase's
+   `postgresql://postgres:postgres@127.0.0.1:54322/postgres`). It has no
+   `deno task check`, so type errors in a wrapper show up through the tests or a
+   downstream package's `deno task check` (`fsm-engine-ts`,
+   `fsm-sync-worker-ts`).
 3. **Review `packages/fsm-compiler-ts/`** only if the change affects a type it
    imports from `database.types.ts` via `@pgfsm/db/database.types` — most
    changes here won't touch it, since `fsm-compiler-ts` is schema-JSON-facing,

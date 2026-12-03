@@ -161,11 +161,17 @@ export async function resolveStateValue(
   }
 }
 
+/**
+ * XState's microstep over the transitions selection enabled: at most one per
+ * parallel region, in selection order (fsm_core 1.3.0, #759). Conflicting
+ * ones are removed in SQL (removeConflictingTransitions); an empty list takes
+ * no transition.
+ */
 export async function microstep(
   deps: DBDeps,
-  transition_record:
-    | DatabaseGenerated["fsm_core"]["Tables"]["fsm_transitions"]["Row"]
-    | null,
+  transition_records: readonly DatabaseGenerated["fsm_core"]["Tables"][
+    "fsm_transitions"
+  ]["Row"][],
   event_name:
     DatabaseGenerated["fsm_core"]["Functions"]["microstep_v2"]["Args"][
       "event_name"
@@ -219,20 +225,18 @@ export async function microstep(
   completion_exit_actions?: Json;
 }> {
   try {
-    const transitionRecordJson =
-      transition_record === undefined || transition_record === null
-        ? null
-        : JSON.stringify(transition_record);
+    const transitionRecordsJson = JSON.stringify(transition_records ?? []);
     const stateValueNodeArray = Array.isArray(state_value_node_set)
       ? state_value_node_set
       : [];
     const MICROSTEP_FN = `${FSM_SCHEMA}.microstep_${FSM_SCHEMA_FN_VERSION}`;
     const text = `
       SELECT * FROM ${MICROSTEP_FN}(
-        CASE
-          WHEN $1::jsonb IS NULL THEN NULL::${FSM_SCHEMA}.fsm_transitions
-          ELSE jsonb_populate_record(NULL::${FSM_SCHEMA}.fsm_transitions, $1::jsonb)
-        END,
+        ARRAY(
+          SELECT jsonb_populate_record(NULL::${FSM_SCHEMA}.fsm_transitions, t.record)
+          FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS t(record, n)
+          ORDER BY t.n
+        )::${FSM_SCHEMA}.fsm_transitions[],
         $2::text,
         $3::text[],
         $4::text,
@@ -240,7 +244,7 @@ export async function microstep(
       ) AS result;
     `;
     const values = [
-      transitionRecordJson,
+      transitionRecordsJson,
       event_name,
       stateValueNodeArray,
       fsm_name_param,

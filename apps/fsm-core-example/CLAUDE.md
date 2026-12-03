@@ -161,9 +161,7 @@ normalized (ids in order of appearance, timestamps, pgmq message ids and read
 counts dropped). Every way must match. `CONFORMANCE_DUMP=<file>` writes them
 out.
 
-Known: in `Regions`, only R1 takes `GO`; R2 (an unguarded fallback after a false
-guard) stays in `Start` in every way, where XState would take both regions'
-transitions. The suite compares the current behaviour; it isn't a sync-operation
-difference (#759).
+In `Regions`, `GO` moves both regions in one microstep, as in XState: R1 to `B`
+and R2, through its unguarded fallback after a false guard, to `Y` (#759).
 
 CI runs it after the SPEC-018 CLI project test, in the same job.

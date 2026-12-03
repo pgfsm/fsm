@@ -5,6 +5,14 @@ conventions and session protocol live in the root `CLAUDE.md` / `AGENTS.md`.
 
 ## Commands
 
+Every change under `supabase/schemas/` is a new fsm_core version, shipped as an
+upgrade script in `supabase/migrations/` **and** its full scripts in
+`all-output/` and `all-output-with-prerequisite-check/`, committed together.
+Create all three with `npm run generateBothPgextAndFullsqlscript -- <bump>`; the
+full steps, including what the diff misses, are in
+[`docs/schema-change-propagation.md`](../../docs/schema-change-propagation.md)
+§B.
+
 ```bash
 npm run supabase:start              # start local Supabase
 npm run supabase:db:reset           # reset and re-run all migrations
