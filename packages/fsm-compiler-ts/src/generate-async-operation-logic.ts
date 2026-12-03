@@ -28,7 +28,6 @@ import type {
   FsmMachineJson,
   OperationLang,
   RegisteredActor,
-  WorkflowType,
 } from "./types/index.ts";
 
 const logger = getLogger(["@pgfsm/compiler", "async-logic"]);
@@ -44,7 +43,7 @@ const BARREL_LANGS: ActorsBarrelLang[] = ["typescript", "python", "rust"];
  * own. Pure (no I/O) — used when actually writing a version's files (see
  * {@linkcode scaffoldAsyncLogicForVersion}).
  */
-function selectRegisterableActors(
+export function selectRegisterableActors(
   fsmData: FsmMachineJson,
 ): { actor: ActorReference; lang: OperationLang }[] {
   const { actors } = extractFsmPluginRefs(fsmData);

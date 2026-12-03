@@ -5,6 +5,7 @@ import {
   isNotFoundError,
   isVersionFolderName,
 } from "@pgfsm/compiler";
+import type { FsmVersionReport } from "@pgfsm/compiler";
 import type { WriteReport } from "../report.ts";
 import type { ResolvedSource } from "../source.ts";
 
@@ -105,6 +106,7 @@ export async function addFsm(
     );
   }
 
+  let versionReport: FsmVersionReport | undefined;
   try {
     await generateAll({
       folder: source.path,
@@ -115,10 +117,19 @@ export async function addFsm(
       langs: opts.syncLang ? [opts.syncLang] : [],
       overwrite: "generated-only",
       onFileWrite: opts.report.onFileWrite,
+      onVersionReport: (r) => versionReport = r,
     });
   } catch (err) {
     const unresolved = source.kind === "machine.ts" && unresolvedImport(err);
     if (unresolved) throw new MachineImportError(source.path, unresolved);
     throw err;
+  }
+  if (versionReport) {
+    opts.report.versions.push({
+      ...versionReport,
+      nextVersion: versionReport.definition === "changed"
+        ? await nextFreeVersion(root, source.name)
+        : undefined,
+    });
   }
 }

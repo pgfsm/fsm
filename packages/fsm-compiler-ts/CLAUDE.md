@@ -838,6 +838,28 @@ both entry points against the SDKs from source;
 same in Python (imports the aggregate, builds a `SyncExecutor`, calls every
 stub).
 
+## Single-file `generateAll` refuses before writing, and reports (#771)
+
+Single-file `generateAll` used to check the sync language only in its third
+step, so a refused run (`--lang python` for a TypeScript version) had already
+rewritten `fsm/<N>/<V>/fsm.json` and the actor files, leaving the version
+half-regenerated. Now `generateFsmJSONIntoFsmDir` and `copyFsmJsonIntoFsmDir`
+take a `beforeWrite(fsmJson)` hook, called after the compile/parse and the
+machine-id check and before any write; `generateAll` passes
+`checkFsmVersionBeforeWrite` (`fsm-version-report.ts`): the sync language
+(`resolveSyncLanguage`, explicit), Python's operation names, and whether the
+definition's `fsmJsonDigest` differs from the earlier one (the copy next to the
+sync registry, else `fsm/`'s, read before it's overwritten).
+
+After the run, `inspectFsmVersionStubs` lists stub folders (sync kinds and
+actors) the fsm.json no longer has, and TypeScript sync stubs without
+`SyncOperationMeta` (`stubTakesSpec018Signature`). Both reach the caller through
+`onVersionReport` (single-file mode only). `syncOperationNames` and
+`selectRegisterableActors` are exported so the inspection uses exactly the names
+the writers use. Folder mode is unchanged (a version's error is logged and the
+walk goes on), except that more than one `--lang` is now refused before the
+first step.
+
 ## How a project runs the gateway (SPEC-018, #740, #762, #769)
 
 A project runs its fsmlet, `@pgfsm/sync-worker-gateway` (AGPL-3.0-only, #761),
