@@ -46,7 +46,7 @@ Flow:
 | [SPEC-007](spec-007-gateway-tcp-independent-scaling.md)    | Activity Gateway as an Independently Scalable Deployment                 | Implemented |
 | [SPEC-008](spec-008-async-actor-coverage-and-liveness.md)  | Async Actor Coverage and Liveness                                        | Draft       |
 | [SPEC-009](spec-009-cli-surface-and-access-model.md)       | CLI Surface and Access Model — `pgfsmctl` via URL + Role-Scoped API Keys | Accepted    |
-| [SPEC-010](spec-010-done-state-internal-event-queue.md)    | `done.state` Events Through a Per-Instance Internal Event Queue          | Accepted    |
+| [SPEC-010](spec-010-done-state-internal-event-queue.md)    | `done.state` Events Through a Per-Instance Internal Event Queue          | Implemented |
 | [SPEC-011](spec-011-stop-invokes-on-state-exit.md)         | Stop Invokes and Child FSMs When Their State Exits                       | Implemented |
 | [SPEC-012](spec-012-cancel-inflight-actor-invoke.md)       | Cancel an In-Flight Actor Invoke in Its Worker                           | Implemented |
 | [SPEC-013](spec-013-invoke-input.md)                       | Per-Instance Input for Invoked Actors and Child FSMs                     | Implemented |

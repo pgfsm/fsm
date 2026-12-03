@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                                                                                                              |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Accepted                                                                                                                                                                           |
+| Status  | Implemented                                                                                                                                                                        |
 | Date    | 2026-10-18                                                                                                                                                                         |
 | Authors | Niraj, Claude (Opus 5.5)                                                                                                                                                           |
 | Issue   | #504                                                                                                                                                                               |
@@ -240,7 +240,7 @@ Details decided with it:
 ## Acceptance criteria
 
 Status (2026-12-03): (a)–(c) and (e) shipped in #529 (#518, #519, #520) and
-#522; the SQL path (#521) is open. Each ticked item names the test that covers
+#522; (d), the SQL path, in #521. Each ticked item names the test that covers
 it.
 
 `microstep_v2` (pgTAP):
@@ -296,10 +296,10 @@ End to end:
 
 The SQL path:
 
-- [ ] `macrostep_v2` / `fsm_worker_v2` raise and process `done.state` the same
-      way; their pgTAP shows the same cascade as the worker's. _(Open: #521. The
-      SQL `macrostep_v2` also still passes a single transition to
-      `microstep_v2`, unlike the engine since #759.)_
+- [x] `macrostep_v2` / `fsm_worker_v2` raise and process `done.state` the same
+      way; their pgTAP shows the same cascade as the worker's. _(#521:
+      `…_fsm_macrostep_v2.sql` pgTAP; the SQL path also selects one transition
+      per region, like the engine since #759)_
 
 ## Implementation
 
@@ -311,3 +311,6 @@ The SQL path:
 - #521: the SQL `macrostep_v2` / `fsm_worker_v2` raise and process `done.state`.
 - #522: end to end, `loadTest` and `creditCheck` finish without a hand-sent
   `done.state`.
+
+Landed: #529 (#518, #519, #520; #522 needed no code), #776 (#759: every region's
+transition in one microstep), and #777 (#521: the SQL path).

@@ -1116,6 +1116,7 @@ export type Database = {
         };
         Returns: unknown;
       };
+      guard_passes_v2: { Args: { cond: Json }; Returns: boolean };
       hello: { Args: { input_text: string }; Returns: undefined };
       hello_niraj: { Args: { input_text: string }; Returns: undefined };
       insert_fsm_dependencies: {
@@ -1380,6 +1381,23 @@ export type Database = {
           input_state_value: string[];
         };
         Returns: Json;
+      };
+      select_transitions_from_node_v2: {
+        Args: {
+          candidates:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
+          node: string;
+          nodes: string[];
+        };
+        Returns: Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
+      };
+      select_transitions_v2: {
+        Args: {
+          active_nodes: string[];
+          candidates:
+            Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
+        };
+        Returns: Database["fsm_core"]["Tables"]["fsm_transitions"]["Row"][];
       };
       select_transitions_with_guard_eval_v1: {
         Args: {
