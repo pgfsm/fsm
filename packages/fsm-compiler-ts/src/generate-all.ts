@@ -11,8 +11,17 @@ import {
 import {
   generateSyncOperationLogicFromFolders,
   generateSyncOperationLogicFromFsmJson,
+  requestedSyncLanguage,
 } from "./generate-sync-operation-logic.ts";
-import type { OperationLang } from "./types/index.ts";
+import {
+  checkFsmVersionBeforeWrite,
+  inspectFsmVersionStubs,
+} from "./fsm-version-report.ts";
+import type {
+  FsmMachineJson,
+  FsmVersionReport,
+  OperationLang,
+} from "./types/index.ts";
 import { withWritePolicy } from "./write-policy.ts";
 import type { WritePolicyOptions } from "./write-policy.ts";
 
@@ -60,6 +69,13 @@ export interface GenerateAllOptions extends WritePolicyOptions {
    * under `writeRootAbsPath` that belongs to a different machine id.
    */
   force?: boolean;
+  /**
+   * Single-file mode: receives what the run found about the version (#771):
+   * whether its definition changed, stubs no longer used, and TypeScript
+   * stubs on the pre-SPEC-018 signature. Not called in folder mode, or when
+   * the run is refused.
+   */
+  onVersionReport?: (report: FsmVersionReport) => void;
 }
 
 /**
@@ -136,6 +152,13 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
     );
   }
 
+  // Refusals come before any write (#771): more than one --lang here, and in
+  // single-file mode a version whose sync logic is in another language or
+  // (Python) has invalid names, via beforeWrite below. Checked by the sync
+  // step, after the fsm.json and actor steps had written, they left a
+  // version half-regenerated.
+  const requested = requestedSyncLanguage(langs);
+
   if (folderIsFsmJsonFile || folderIsMachineTsFile) {
     const { fsmName, fsmVersion } = options;
     if (!fsmName || !fsmVersion) {
@@ -145,6 +168,20 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
         } file`,
       );
     }
+    let checked:
+      | Pick<FsmVersionReport, "definition" | "syncLang">
+      | undefined;
+    let newFsmJson: FsmMachineJson | undefined;
+    const beforeWrite = async (fsmJson: FsmMachineJson) => {
+      newFsmJson = fsmJson;
+      checked = await checkFsmVersionBeforeWrite(
+        writeRootAbsPath,
+        fsmName,
+        fsmVersion,
+        fsmJson,
+        requested,
+      );
+    };
     const absPath = folder.startsWith("/") ? folder : `${Deno.cwd()}/${folder}`;
 
     let fsmJsonPath: string;
@@ -156,6 +193,7 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
         writeRootAbsPath,
         showRecommendation,
         force: options.force,
+        beforeWrite,
       });
       fsmJsonPath = `${targetDir}/fsm.json`;
     } else {
@@ -170,6 +208,7 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
         fsmVersion,
         writeRootAbsPath,
         force: options.force,
+        beforeWrite,
       });
     }
 
@@ -190,6 +229,20 @@ async function generateAllInner(options: GenerateAllOptions): Promise<void> {
       fsmVersion,
       langs,
     );
+    if (options.onVersionReport && checked && newFsmJson) {
+      options.onVersionReport({
+        fsmName,
+        fsmVersion,
+        ...checked,
+        ...await inspectFsmVersionStubs(
+          writeRootAbsPath,
+          fsmName,
+          fsmVersion,
+          newFsmJson,
+          checked.syncLang,
+        ),
+      });
+    }
     return;
   }
 

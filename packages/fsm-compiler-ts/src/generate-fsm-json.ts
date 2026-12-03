@@ -20,7 +20,7 @@ import type {
   FsmDraftInvoke,
   FsmDraftStateNode,
   FsmDraftTransition,
-  WorkflowType,
+  FsmMachineJson,
 } from "./types/index.ts";
 
 /**
@@ -723,6 +723,12 @@ export interface GenerateFsmJsonIntoFsmDirOptions {
   showRecommendation?: boolean;
   /** Overwrite a target fsm.json that belongs to a different machine id. */
   force?: boolean;
+  /**
+   * Called with the new fsm.json after it's compiled (or read) and its
+   * machine id checked, before anything is written: a refusal here writes
+   * nothing (#771).
+   */
+  beforeWrite?: (fsmJson: FsmMachineJson) => Promise<void>;
 }
 
 /**
@@ -744,6 +750,7 @@ export async function generateFsmJSONIntoFsmDir(
     writeRootAbsPath,
     showRecommendation = false,
     force = false,
+    beforeWrite,
   } = options;
   const absPath = machineTsPath.startsWith("/")
     ? machineTsPath
@@ -756,6 +763,7 @@ export async function generateFsmJSONIntoFsmDir(
   }
   const targetDir = fsmVersionDirAbsPath(writeRootAbsPath, fsmName, fsmVersion);
   await assertSameMachineIdOrForce(targetDir, compiled.fsmJSON.id, force);
+  await beforeWrite?.(compiled.fsmJSON as unknown as FsmMachineJson);
   await writeCompiledMachine(compiled, targetDir, showRecommendation);
   logger.info("Wrote fsm.json + xstate-fsm.json to {targetDir}", {
     targetDir,
@@ -770,6 +778,12 @@ export interface CopyFsmJsonIntoFsmDirOptions {
   fsmVersion: string;
   writeRootAbsPath: string;
   force?: boolean;
+  /**
+   * Called with the new fsm.json after it's compiled (or read) and its
+   * machine id checked, before anything is written: a refusal here writes
+   * nothing (#771).
+   */
+  beforeWrite?: (fsmJson: FsmMachineJson) => Promise<void>;
 }
 
 /**
@@ -782,8 +796,14 @@ export interface CopyFsmJsonIntoFsmDirOptions {
 export async function copyFsmJsonIntoFsmDir(
   options: CopyFsmJsonIntoFsmDirOptions,
 ): Promise<string> {
-  const { fsmJsonPath, fsmName, fsmVersion, writeRootAbsPath, force = false } =
-    options;
+  const {
+    fsmJsonPath,
+    fsmName,
+    fsmVersion,
+    writeRootAbsPath,
+    force = false,
+    beforeWrite,
+  } = options;
   const targetDir = fsmVersionDirAbsPath(writeRootAbsPath, fsmName, fsmVersion);
   const targetPath = `${targetDir}/fsm.json`;
 
@@ -796,16 +816,19 @@ export async function copyFsmJsonIntoFsmDir(
     // shim's realPath rethrows Node's raw ENOENT (#386, same as #278).
     if (!isNotFoundError(err)) throw err;
   }
-  if (sourceReal === targetReal) return targetPath;
-
   const content = await Deno.readTextFile(sourceReal);
-  let id: unknown;
+  let parsed: FsmMachineJson;
   try {
-    id = JSON.parse(content)?.id;
+    parsed = JSON.parse(content);
   } catch (err) {
     throw new Error(`${fsmJsonPath} is not valid JSON`, { cause: err });
   }
-  await assertSameMachineIdOrForce(targetDir, id, force);
+  if (sourceReal === targetReal) {
+    await beforeWrite?.(parsed);
+    return targetPath;
+  }
+  await assertSameMachineIdOrForce(targetDir, parsed?.id, force);
+  await beforeWrite?.(parsed);
   await Deno.mkdir(targetDir, { recursive: true });
   await writeOwnedFile(targetPath, content, "generated");
   logger.info("Copied {source} to {targetPath}", {

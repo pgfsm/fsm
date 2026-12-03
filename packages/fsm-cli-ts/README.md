@@ -75,6 +75,21 @@ add.
 
 Every run ends with a summary per area: `+` created, `~` regenerated, `=` kept.
 
+When `add --force` regenerates an existing version, it also says:
+
+- **whether its definition changed.** A version loaded into a database can't
+  change: its fsmlet won't start, and the sync gateway rejects its executor. If
+  it's loaded anywhere, add the new design as a new version instead (the output
+  names the next free one).
+- **which stubs the FSM no longer uses**, e.g. a guard it dropped. They're no
+  longer registered, but they're kept; delete them yourself if you like.
+- **which TypeScript sync stubs use the pre-SPEC-018 signature**, from an older
+  compiler. A sync executor doesn't call it, and `@pgfsm/sync-worker` is
+  dropping it: rewrite each as `(context, event, params, meta)`.
+
+A refused `add` (an existing version without `--force`, or a `--sync-lang` other
+than the version's) writes nothing.
+
 That includes `sync-worker/typescript/run-sync-worker.ts`. Projects created
 before `FSM_DEFINITIONS` existed keep a version that doesn't pass it to
 `runFsmlet`, which `@pgfsm/sync-worker` 0.3 requires: the worker refuses to

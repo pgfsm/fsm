@@ -54,6 +54,14 @@ it), like `fsm-compiler-ts`'s.
   — so regenerating after a source edit is `add <source> -N -V --force`.
   `--force` skips the "version exists" refusal, whose job is catching a typo'd
   name/version or a clashing design.
+- **`add` reports what a regeneration changed (#771).** `generateAll`'s
+  `onVersionReport` gives each version's `FsmVersionReport` (definition
+  `new`/`unchanged`/`changed` by `fsmJsonDigest`, unused stubs, TS stubs on the
+  pre-SPEC-018 signature); `addFsm` adds the next free version for a changed
+  one, and `report.ts`'s `formatVersionReports` prints it after the summary.
+  Every refusal happens before a write (the compiler's `beforeWrite`), so a
+  refused `add` changes nothing and `--dry-run` shows the refusal. Needs a
+  compiler release carrying #771.
 - **Generated `package.json` pins its tools, never depends on them.** `fsm:add`
   pins this CLI (`toolVersion`); `api`/`api:key` pin `@pgfsm/api` (SPEC-016),
   `db:load` pins `@pgfsm/ctl` and `gateway` pins `@pgfsm/async-worker-gateway`

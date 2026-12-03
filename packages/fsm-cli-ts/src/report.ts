@@ -1,5 +1,8 @@
 import { relative, SEPARATOR } from "@std/path";
-import type { FileWriteEvent } from "@pgfsm/compiler";
+import type { FileWriteEvent, FsmVersionReport } from "@pgfsm/compiler";
+
+/** A version `add` regenerated, plus the version to suggest instead (#771). */
+export type VersionReport = FsmVersionReport & { nextVersion?: string };
 
 /**
  * Collects the compiler's per-file write events for one command run, one
@@ -12,6 +15,8 @@ export class WriteReport {
   readonly #byPath = new Map<string, FileWriteEvent>();
   /** Extra files the CLI itself wrote (pgfsm.config.json, package.json, ...). */
   readonly ownFiles: { path: string; action: "created" | "updated" }[] = [];
+  /** What `add` found about each version it regenerated (#771). */
+  readonly versions: VersionReport[] = [];
 
   readonly onFileWrite = (event: FileWriteEvent): void => {
     const earlier = this.#byPath.get(event.path);
@@ -90,5 +95,43 @@ export function formatReport(report: WriteReport, root: string): string {
       );
     }
   }
+  lines.push(...formatVersionReports(report.versions));
   return lines.join("\n");
+}
+
+/**
+ * `add`'s findings per regenerated version (#771): whether its definition
+ * changed (a loaded version can't change, SPEC-006), stubs it no longer
+ * uses, and TypeScript stubs still on the pre-SPEC-018 signature.
+ */
+function formatVersionReports(versions: VersionReport[]): string[] {
+  const lines: string[] = [];
+  for (const v of versions) {
+    const id = `${v.fsmName}/${v.fsmVersion}`;
+    if (v.definition === "unchanged") {
+      lines.push("", `${id}: definition unchanged.`);
+    } else if (v.definition === "changed") {
+      lines.push(
+        "",
+        `${id}: definition changed. A version loaded into a database can't change: if ${id} is loaded anywhere, its fsmlet won't start and the sync gateway rejects its executor. Add the new design as a new version instead${
+          v.nextVersion ? ` (--fsm-version ${v.nextVersion})` : ""
+        }.`,
+      );
+    }
+    if (v.unusedStubs.length > 0) {
+      lines.push(
+        "",
+        `${id}: stubs no longer in the FSM (kept, but no longer registered; delete them if you don't need them):`,
+        ...v.unusedStubs.map((s) => `  ${s}`),
+      );
+    }
+    if (v.oldSignatureStubs.length > 0) {
+      lines.push(
+        "",
+        `${id}: ${v.oldSignatureStubs.length} TypeScript sync stub(s) use the pre-SPEC-018 signature, which a sync executor doesn't call and @pgfsm/sync-worker is dropping (#773). Rewrite each as (context, event, params, meta), importing SyncOperationMeta from the version's sync-operation-registry.generated.ts:`,
+        ...v.oldSignatureStubs.map((s) => `  ${s}`),
+      );
+    }
+  }
+  return lines;
 }

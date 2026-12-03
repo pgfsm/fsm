@@ -36,6 +36,30 @@ const SYNC_WORKER_DIR_NAME = "sync-worker";
 /** An `after` key that's a literal delay in ms, as fsm-engine reads it. */
 const LITERAL_DELAY_KEY = /^\d+(\.\d+)?$/;
 
+/**
+ * The sync operations of an fsm.json that get a stub and a registration, by
+ * kind: what {@linkcode scaffoldSyncLogicForVersion} writes, and what
+ * `inspectFsmVersionStubs` (#771) compares the stubs on disk with.
+ */
+export function syncOperationNames(fsmData: FsmMachineJson): {
+  actions: string[];
+  guards: string[];
+  delays: string[];
+  inputs: string[];
+} {
+  const { actions, guards, delays, inputs } = extractFsmPluginRefs(fsmData);
+  return {
+    // xstate.raise / xstate.cancel are built-ins, not user code.
+    actions: actions.filter((a) => !RAISE_CANCEL.has(a)),
+    guards,
+    // A numeric `after` key (`after: { 1000: ... }`) is that many ms: the
+    // engine never calls a delay function for it (fsm-engine's
+    // resolveRaiseDelay), so it gets no stub or registration (#739).
+    delays: delays.filter((d) => !LITERAL_DELAY_KEY.test(d)),
+    inputs,
+  };
+}
+
 /** Default sync language for an FSM version generated for the first time. */
 export const DEFAULT_SYNC_LANG: OperationLang = "typescript";
 
@@ -166,15 +190,8 @@ async function scaffoldSyncLogicForVersion(
   /** The folder holding this fsm.json, where its input-mappers.json is (SPEC-013). */
   fsmJsonDirAbsPath?: string,
 ): Promise<void> {
-  const { actions, guards, delays: allDelays, inputs } = extractFsmPluginRefs(
-    fsmData,
-  );
-  // xstate.raise / xstate.cancel are built-ins, not user code.
-  const filteredActions = actions.filter((a) => !RAISE_CANCEL.has(a));
-  // A numeric `after` key (`after: { 1000: ... }`) is that many ms: the
-  // engine never calls a delay function for it (fsm-engine's
-  // resolveRaiseDelay), so it gets no stub or registration (#739).
-  const delays = allDelays.filter((d) => !LITERAL_DELAY_KEY.test(d));
+  const { actions: filteredActions, guards, delays, inputs } =
+    syncOperationNames(fsmData);
   const absSyncWorkerRootPath = `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}`;
   const fsmVersionSubPath = `${fsmName}/${fsmVersion}`;
   const kinds = [

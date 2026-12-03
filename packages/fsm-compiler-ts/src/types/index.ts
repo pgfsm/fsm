@@ -276,3 +276,32 @@ export type FsmDraftStateNode = {
   /** A machine's static context (SPEC-013); only on the root. */
   context?: unknown;
 };
+
+/**
+ * What a single-file `generateAll` found about one FSM version (#771), for
+ * `@pgfsm/cli add` to report. Paths are relative to `writeRootAbsPath`.
+ */
+export interface FsmVersionReport {
+  fsmName: string;
+  fsmVersion: string;
+  /**
+   * `new`: no earlier fsm.json for this version. `unchanged` / `changed`:
+   * whether the regenerated fsm.json's digest (`fsmJsonDigest`, the one the
+   * database and the fsmlets compare) differs from the earlier one's.
+   */
+  definition: "new" | "unchanged" | "changed";
+  /** The version's sync language. */
+  syncLang: OperationLang;
+  /**
+   * Stub files (sync operations and actors) whose operation is no longer in
+   * the fsm.json. They're dropped from the registries but never deleted.
+   */
+  unusedStubs: string[];
+  /**
+   * TypeScript sync stubs that don't take the SPEC-018 signature
+   * `(context, event, params, meta)`, e.g. from an older compiler: a sync
+   * executor passes the wrong arguments, and `@pgfsm/sync-worker` is
+   * dropping the old ones (#773).
+   */
+  oldSignatureStubs: string[];
+}

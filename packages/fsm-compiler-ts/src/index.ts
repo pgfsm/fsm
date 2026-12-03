@@ -36,6 +36,7 @@ export type {
   WritePolicyOptions,
 } from "./write-policy.ts";
 export type { GenerateAllOptions } from "./generate-all.ts";
+export type { FsmVersionReport } from "./types/index.ts";
 export {
   isOperationLang,
   oneLevelUp,

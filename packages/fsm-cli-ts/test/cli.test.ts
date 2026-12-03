@@ -408,6 +408,100 @@ Deno.test("add --force after the source gains a guard creates its stub and impor
   );
 });
 
+Deno.test("add --force reports whether the definition changed, stubs no longer used and old-signature stubs (#771)", async () => {
+  const source = join(DESIGNS, "reported.json");
+  await copy(`${EXAMPLE}/creditCheck/v01/fsm.json`, source);
+  const argv = ["add", source, "-N", "reported", "-V", "v01"];
+  const first = await pgfsm(argv, APP);
+  assertEquals(first.code, 0, first.out);
+  assertEquals(first.out.includes("definition"), false, first.out);
+
+  const same = await pgfsm([...argv, "--force"], APP);
+  assertEquals(same.code, 0, same.out);
+  assertStringIncludes(same.out, "reported/v01: definition unchanged.");
+
+  // A stub moved back to the pre-SPEC-018 signature.
+  const version = "sync-worker/typescript/reported/v01";
+  const oldStub = `${version}/actions/assignFirstName/assignFirstName.ts`;
+  assert(await exists(join(APP, oldStub)), oldStub);
+  await Deno.writeTextFile(
+    join(APP, oldStub),
+    "export function assignFirstName(context: unknown) {\n  return context;\n}\n",
+  );
+
+  // The design renames a guard: allSucceeded's stub is no longer used.
+  const json = await Deno.readTextFile(source);
+  await Deno.writeTextFile(
+    source,
+    json.replaceAll('"allSucceeded"', '"allChecksPassed"'),
+  );
+  const changed = await pgfsm([...argv, "--force"], APP);
+  assertEquals(changed.code, 0, changed.out);
+  assertStringIncludes(changed.out, "reported/v01: definition changed.");
+  assertStringIncludes(changed.out, "--fsm-version v02");
+  assertStringIncludes(changed.out, "stubs no longer in the FSM");
+  assertStringIncludes(
+    changed.out,
+    `${version}/guards/allSucceeded/allSucceeded.ts`,
+  );
+  assert(
+    await exists(join(APP, version, "guards/allSucceeded/allSucceeded.ts")),
+    "an unused stub is kept",
+  );
+  assertStringIncludes(changed.out, "1 TypeScript sync stub(s)");
+  assertStringIncludes(changed.out, oldStub);
+});
+
+Deno.test("a refused add --force writes nothing, and --dry-run shows the refusal (#771)", async () => {
+  const source = join(DESIGNS, "refused.json");
+  await copy(`${EXAMPLE}/creditCheck/v01/fsm.json`, source);
+  const argv = ["add", source, "-N", "refused", "-V", "v01"];
+  assertEquals((await pgfsm(argv, APP)).code, 0);
+
+  const snapshot = async () => {
+    const files: Record<string, string> = {};
+    for (
+      const dir of [
+        "fsm/refused",
+        "sync-worker/typescript/refused",
+        "async-worker/typescript/refused",
+      ]
+    ) {
+      if (!await exists(join(APP, dir))) continue;
+      for await (const e of walkFiles(join(APP, dir))) {
+        files[e] = await Deno.readTextFile(e);
+      }
+    }
+    return files;
+  };
+  const before = await snapshot();
+
+  // The design changed, and Python is asked for a TypeScript version.
+  const json = await Deno.readTextFile(source);
+  await Deno.writeTextFile(
+    source,
+    json.replaceAll('"allSucceeded"', '"allChecksPassed"'),
+  );
+  const forced = [...argv, "--force", "--sync-lang", "python"];
+  const dry = await pgfsm([...forced, "--dry-run"], APP);
+  assertEquals(dry.code, 1, dry.out);
+  assertStringIncludes(dry.out, "refused/v01's sync logic is typescript");
+
+  const refused = await pgfsm(forced, APP);
+  assertEquals(refused.code, 1, refused.out);
+  assertStringIncludes(refused.out, "refused/v01's sync logic is typescript");
+  assertEquals(await snapshot(), before);
+  assertEquals(await exists(join(APP, "sync-worker/python/refused")), false);
+});
+
+async function* walkFiles(dir: string): AsyncGenerator<string> {
+  for await (const e of Deno.readDir(dir)) {
+    const path = join(dir, e.name);
+    if (e.isDirectory) yield* walkFiles(path);
+    else if (e.isFile) yield path;
+  }
+}
+
 // --- One sync language per FSM version, executor mode (SPEC-018, #740) ---
 
 Deno.test("create --sync-lang python writes Python sync logic and the fsmlet that accepts its executor", async () => {

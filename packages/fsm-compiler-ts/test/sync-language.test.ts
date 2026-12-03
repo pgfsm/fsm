@@ -10,6 +10,8 @@ import {
   resolveSyncLanguage,
   SyncLanguageConflictError,
 } from "../src/generate-sync-operation-logic.ts";
+import { generateAll } from "../src/generate-all.ts";
+import type { FsmVersionReport } from "../src/types/index.ts";
 
 const FSM_JSON = {
   id: "m",
@@ -200,5 +202,47 @@ Deno.test("python: an operation name that isn't a Python identifier is refused b
       Error,
       "rename: can-go",
     );
+  });
+});
+
+Deno.test("generateAll single-file: a sync-language conflict is refused before anything is written (#771)", async () => {
+  await withProject(async (root, fsmFolder) => {
+    const source = `${fsmFolder}/alpha/v01/fsm.json`;
+    const opts = {
+      folder: source,
+      writeRootAbsPath: root,
+      fsmName: "gamma",
+      fsmVersion: "v01",
+    };
+    const reports: FsmVersionReport[] = [];
+    await generateAll({ ...opts, onVersionReport: (r) => reports.push(r) });
+    assertEquals(reports[0].definition, "new");
+    assertEquals(reports[0].syncLang, "typescript");
+
+    const target = `${root}/fsm/gamma/v01/fsm.json`;
+    const before = await Deno.readTextFile(target);
+    // A changed design, in another language.
+    await Deno.writeTextFile(
+      source,
+      JSON.stringify({ ...FSM_JSON, id: "m", initial: "Done" }),
+    );
+    await assertRejects(
+      () => generateAll({ ...opts, langs: ["python"], force: true }),
+      SyncLanguageConflictError,
+      "gamma/v01's sync logic is typescript",
+    );
+    assertEquals(await Deno.readTextFile(target), before);
+    assertEquals(await exists(`${root}/sync-worker/python/gamma`), false);
+
+    // The same change in its own language: reported as changed, and the
+    // guard's stub, still used, isn't listed as unused.
+    await generateAll({
+      ...opts,
+      force: true,
+      onVersionReport: (r) => reports.push(r),
+    });
+    assertEquals(reports[1].definition, "changed");
+    assertEquals(reports[1].unusedStubs, []);
+    assertEquals(reports[1].oldSignatureStubs, []);
   });
 });
