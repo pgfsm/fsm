@@ -21,7 +21,7 @@ export function startFSMWorker(
     queueName,
     fsm_name,
     fsm_version,
-    registrationOperations(syncOperationRegistrations, deps),
+    registrationOperations(syncOperationRegistrations),
     signal,
     syncOperationRetry,
   );
@@ -42,7 +42,7 @@ export function startFSMWorkerWithDBLock(
     queueName,
     fsm_name,
     fsm_version,
-    registrationOperations(syncOperationRegistrations, deps),
+    registrationOperations(syncOperationRegistrations),
     signal,
     onStop,
     syncOperationRetry,

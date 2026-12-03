@@ -299,9 +299,9 @@ export interface FsmVersionReport {
   unusedStubs: string[];
   /**
    * TypeScript sync stubs that don't take the SPEC-018 signature
-   * `(context, event, params, meta)`, e.g. from an older compiler: a sync
-   * executor passes the wrong arguments, and `@pgfsm/sync-worker` is
-   * dropping the old ones (#773).
+   * `(context, event, params, meta)`, e.g. from an older compiler: neither a
+   * sync executor nor `@pgfsm/sync-worker` 0.8+ (#773) passes the arguments
+   * they expect.
    */
   oldSignatureStubs: string[];
 }

@@ -1,3 +1,5 @@
+import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";
+
 // Input: creditCheck_DeterminingInterestRateOptions_FetchingRates_generateInterestRates
 // Builds this invoke's input when it starts (SPEC-013): the sync worker calls
 // it with the instance's context and the event that entered the state, and
@@ -8,6 +10,8 @@
 export function creditCheck_DeterminingInterestRateOptions_FetchingRates_generateInterestRates(
   context: any,
   event: any,
+  params: any,
+  meta: SyncOperationMeta,
 ): unknown {
   const input: (args: { context: any; event: any }) => unknown = (
     { context: { MiddleScore } },

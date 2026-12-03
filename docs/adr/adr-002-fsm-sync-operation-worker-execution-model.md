@@ -576,8 +576,8 @@ pg_cron scheduler ──routes──▶ fsmlet (@pgfsm/sync-worker-gateway) ─�
 it accepts an executor of any supported language, #769) and an executor entry
 per language (`deno task executor`, `uv run run_sync_executor.py`). A
 TypeScript-only project can still run Stage 3's in-process fsmlet
-(`deno task dev`); generated TS stubs take the same arguments in both
-(`signature: "spec018"`).
+(`deno task dev`); both fsmlets call a TS stub `(context, event, params, meta)`,
+so the same stubs run in either (#773 dropped the older in-process arguments).
 
 ### Trade-offs
 

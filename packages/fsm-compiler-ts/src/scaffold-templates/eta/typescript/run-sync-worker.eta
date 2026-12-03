@@ -3,9 +3,8 @@
 //
 // In-process mode: an fsmlet (@pgfsm/sync-worker) that calls this project's
 // TypeScript handlers directly. The same handlers also run in executor mode
-// (run-sync-executor.ts with @pgfsm/sync-worker-gateway, SPEC-018): the
-// generated registry marks them `signature: "spec018"`, so both call them as
-// `(context, event, params, meta)`.
+// (run-sync-executor.ts with @pgfsm/sync-worker-gateway, SPEC-018): both call
+// them as `(context, event, params, meta)`.
 import dotenv from "dotenv";
 import { getLogger } from "@logtape/logtape";
 import { CATEGORY, configureLogging, isTerminal } from "@pgfsm/logging";

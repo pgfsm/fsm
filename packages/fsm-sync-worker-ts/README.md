@@ -19,35 +19,20 @@ pgfsm has two fsmlets, sharing one engine
 | ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Sync operations run       | in the fsmlet's process                       | in a separate executor per language, over a Unix socket                                                            |
 | Languages                 | TypeScript                                    | TypeScript, Python (Rust and Go later)                                                                             |
-| Handler database access   | old-signature handlers get `meta.deps`        | none: handlers are pure                                                                                            |
+| Handler database access   | none: handlers are pure                       | none: handlers are pure                                                                                            |
 | A hung handler            | holds its instance (and a slot) with no limit | fails that attempt after the gateway's deadline                                                                    |
 | In a `@pgfsm/cli` project | `cd sync-worker/typescript && deno task dev`  | `npm run sync-gateway`, plus `deno task executor` / `uv run run_sync_executor.py`                                  |
 
 Both are supported, and both can serve the same FSMs at once (they write through
-the same archive functions). Stubs generated since SPEC-018 take
-`(context, event, params, meta)` and run unchanged in either mode (see "Handler
-arguments" below).
+the same archive functions). Both call a handler
+`(context, event, params, meta)`, so the same stubs run unchanged in either mode
+(see "Handler arguments" below).
 
 ### Moving to executor mode
 
-1. **Move database access out of handlers.** In executor mode a handler gets no
-   `meta.deps` (and no pgmq message). A guard or action that reads or writes
-   Postgres must move that I/O into an invoked actor (an `invoke` with an async
-   worker), as XState expects side effects to live: the actor's result comes
-   back as an event, and an action stores what it needs in context.
-2. **Move handlers to the SPEC-018 signature.** An old stub takes the in-process
-   arguments (an action gets `(context, params, { deps, queueName,
-   msg })`,
-   with no event), which an executor doesn't pass. Rewrite it as
-   `(context, event, params, meta)`, importing `SyncOperationMeta` from its
-   version's `sync-operation-registry.generated.ts`, and regenerate
-   (`add …
-   --force`): the registry then marks it `signature: "spec018"`, so
-   it runs the same in-process. An event's fields are under
-   `event.eventPayload`; what used to be `meta.msg.message.eventData` is
-   `event`.
-3. **Run the gateway and an executor instead of `runFsmlet`.** In a `@pgfsm/cli`
-   project: `npm run sync-gateway` and `deno task executor`.
+Since 0.8 a handler gets the same arguments in both modes, so moving is running
+the gateway and an executor instead of `runFsmlet`: in a `@pgfsm/cli` project,
+`npm run sync-gateway` and `deno task executor`.
 
 Rolling back is running `deno task dev` again: no database change is involved.
 
@@ -77,21 +62,26 @@ await runFsmlet(
 
 ### Handler arguments
 
-A registration's `signature` says how its handler is called:
-
-| `signature` | action                                        | guard                                                | delay, input       |
-| ----------- | --------------------------------------------- | ---------------------------------------------------- | ------------------ |
-| `"spec018"` | `(context, event, params, meta)`              | same                                                 | same               |
-| absent      | `(context, params, { deps, queueName, msg })` | `(context, event, { params, deps, queueName, msg })` | `(context, event)` |
-
-`meta` is
+Every handler (action, guard, delay, input mapper) is called
+`(context, event, params, meta)`. `params` is the operation's params from the
+FSM definition (`{}` when it has none); `meta` is
 `{ fsmName, fsmVersion, instanceId, operationType, operationName,
 attempt }`
 (`SyncOperationMeta`), with no database handle and no pgmq message: exactly what
-a sync executor (`@pgfsm/sync-worker-sdk`) passes, so a `"spec018"` handler runs
-unchanged under `@pgfsm/sync-worker-gateway` too (SPEC-018). `@pgfsm/compiler`
-marks the stubs it generates with SPEC-018's signature this way; older stubs
-keep the in-process arguments. New in 0.8.
+a sync executor (`@pgfsm/sync-worker-sdk`) passes, so a handler runs unchanged
+under `@pgfsm/sync-worker-gateway` too (SPEC-018). Database work belongs in an
+invoked actor, whose result comes back as an event.
+
+**Breaking in 0.8 (#773).** Before, handlers got per-type arguments unless their
+registration set `signature: "spec018"`: an action
+`(context, params, { deps, queueName, msg })` with no event, a guard
+`(context, event, { params, deps, queueName, msg })`, a delay or input mapper
+`(context, event)`. Those are gone and `signature` is ignored. Rewrite such a
+handler as `(context, event, params, meta)`, importing `SyncOperationMeta` from
+its version's `sync-operation-registry.generated.ts`: what was
+`meta.msg.message.eventData` is `event` (its fields under `event.eventPayload`),
+`meta.queueName` is `meta.instanceId`, and a database call moves into an actor.
+`@pgfsm/cli add --force` lists stubs still on the old arguments.
 
 ### When a guard, action, delay or input mapper throws
 

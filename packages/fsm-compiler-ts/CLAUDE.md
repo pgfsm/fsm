@@ -807,13 +807,12 @@ SPEC-013's input stubs).
   matching `pgfsm.sync_worker_sdk`'s `SyncOperationRegistration`), aggregates
   per language, each with `FSM_DEFINITION(S)`. The TS registry also exports
   `SyncOperationMeta`, types `handler` as `(...args: any[])` (a stub declares
-  its own parameter types), and marks an entry `signature: "spec018"` when its
-  stub on disk mentions `SyncOperationMeta` (`stubTakesSpec018Signature`, a
-  render-time text check like `stubDeclaresMaxConcurrency`).
-  `@pgfsm/sync-worker` 0.8+ then calls it `(context, event, params, meta)`
-  in-process too, so one stub runs in both modes; a kept pre-#739 stub isn't
-  marked and keeps its old arguments. Marking every entry would have silently
-  reordered old stubs' arguments.
+  its own parameter types). `@pgfsm/sync-worker` 0.8+ calls every handler
+  `(context, event, params, meta)` in-process too, so one stub runs in both
+  modes. (#739 marked each entry whose stub took `SyncOperationMeta` with
+  `signature: "spec018"`, keeping older stubs' in-process arguments; #773
+  dropped those arguments and the marker. `stubTakesSpec018Signature` remains
+  for `add --force`'s report of stubs from an older compiler, #771.)
 - **Entry points** (scaffolded): TS `run-sync-executor.ts` (next to
   `run-sync-worker.ts`; `deno.json` gains `@pgfsm/sync-worker-sdk`, an
   `executor` task, `exports` pointing at it, and `@pgfsm/sync-worker@^0.8.0`; a

@@ -17,14 +17,11 @@ export type SyncOperationRegistration = {
   syncOperationType: "action" | "guard" | "delay" | "input";
   syncOperationName: string;
   syncOperationLanguage: string;
-  // any: a stub declares its own parameter types.
+  // Called (context, event, params, meta), in a sync executor and in
+  // @pgfsm/sync-worker (0.8+) alike (SPEC-018). any: a stub declares its own
+  // parameter types.
   // deno-lint-ignore no-explicit-any
   handler: (...args: any[]) => unknown;
-  // "spec018": the handler takes (context, event, params, meta), in a sync
-  // executor and in @pgfsm/sync-worker (0.8+) alike (SPEC-018, #739). Set for
-  // stubs that declare SyncOperationMeta; a stub written before that keeps
-  // the in-process arguments.
-  signature?: "spec018";
 };
 
 /**
@@ -65,7 +62,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "logStep",
     syncOperationLanguage: "typescript",
     handler: logStep,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -74,7 +70,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "addFromEvent",
     syncOperationLanguage: "typescript",
     handler: addFromEvent,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -83,7 +78,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "double",
     syncOperationLanguage: "typescript",
     handler: double,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -92,7 +86,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "slowAction",
     syncOperationLanguage: "typescript",
     handler: slowAction,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -101,7 +94,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "tooSlowAction",
     syncOperationLanguage: "typescript",
     handler: tooSlowAction,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -110,7 +102,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "alwaysThrows",
     syncOperationLanguage: "typescript",
     handler: alwaysThrows,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -119,7 +110,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "isFalse",
     syncOperationLanguage: "typescript",
     handler: isFalse,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -128,7 +118,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "isTrue",
     syncOperationLanguage: "typescript",
     handler: isTrue,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -137,7 +126,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "throwsIfCalled",
     syncOperationLanguage: "typescript",
     handler: throwsIfCalled,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -146,7 +134,6 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "pause",
     syncOperationLanguage: "typescript",
     handler: delaypause,
-    signature: "spec018",
   },
   {
     fsmName: "conformanceMain",
@@ -155,6 +142,5 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "WithChild_conformanceChild",
     syncOperationLanguage: "typescript",
     handler: WithChild_conformanceChild,
-    signature: "spec018",
   },
 ];

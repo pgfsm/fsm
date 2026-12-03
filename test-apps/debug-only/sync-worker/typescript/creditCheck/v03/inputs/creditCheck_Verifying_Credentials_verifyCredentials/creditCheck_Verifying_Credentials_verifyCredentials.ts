@@ -1,3 +1,5 @@
+import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";
+
 // Input: creditCheck_Verifying_Credentials_verifyCredentials
 // Builds this invoke's input when it starts (SPEC-013): the sync worker calls
 // it with the instance's context and the event that entered the state, and
@@ -8,6 +10,8 @@
 export function creditCheck_Verifying_Credentials_verifyCredentials(
   context: any,
   event: any,
+  params: any,
+  meta: SyncOperationMeta,
 ): unknown {
   const input: (args: { context: any; event: any }) => unknown = ({ event }) =>
     event;

@@ -1,8 +1,7 @@
-// registrationOperations: the arguments in-process handlers get, with and
-// without `signature: "spec018"` (#739). No database.
+// registrationOperations: the arguments in-process handlers get, the sync
+// executor's (SPEC-018), the only ones since #773. No database.
 
 import { assertEquals, assertRejects, assertThrows } from "@std/assert";
-import type { DBDeps } from "@pgfsm/db";
 import type { SyncOperationCall } from "@pgfsm/fsm-engine";
 import { registrationOperations } from "../src/fsmlet/registration-operations.ts";
 import type {
@@ -10,12 +9,9 @@ import type {
   SyncOperationRegistration,
 } from "../src/fsmlet/type.ts";
 
-const deps = { useSupabase: false } as unknown as DBDeps;
-
 function registration(
   syncOperationType: SyncOperationRegistration["syncOperationType"],
   handler: (...args: unknown[]) => unknown,
-  signature?: "spec018",
 ): SyncOperationRegistration {
   return {
     fsmName: "creditCheck",
@@ -24,7 +20,6 @@ function registration(
     syncOperationName: "op",
     syncOperationLanguage: "typescript",
     handler,
-    ...(signature && { signature }),
   };
 }
 
@@ -47,15 +42,14 @@ function call(
   };
 }
 
-Deno.test("a spec018 handler gets (context, event, params, meta) for every type", async () => {
+Deno.test("every handler gets (context, event, params, meta), whatever its type", async () => {
   for (const type of ["action", "guard", "delay", "input"] as const) {
     let args: unknown[] = [];
     const ops = registrationOperations(
       [registration(type, (...a) => {
         args = a;
         return "ok";
-      }, "spec018")],
-      deps,
+      })],
     );
     assertEquals(await ops.call(call(type)), "ok");
     assertEquals(args.length, 4);
@@ -81,46 +75,34 @@ Deno.test("a spec018 handler gets (context, event, params, meta) for every type"
   }
 });
 
-Deno.test("a spec018 handler gets {} when the call has no params", async () => {
+Deno.test("a handler gets {} when the call has no params", async () => {
   let params: unknown;
   const ops = registrationOperations(
     [registration("delay", (_c, _e, p) => {
       params = p;
       return 5;
-    }, "spec018")],
-    deps,
+    })],
   );
   await ops.call(call("delay", { params: null }));
   assertEquals(params, {});
 });
 
-Deno.test("a handler without a signature keeps the in-process arguments", async () => {
-  const seen: Record<string, unknown[]> = {};
-  const record = (type: string) => (...a: unknown[]) => {
-    seen[type] = a;
-  };
-  for (const type of ["action", "guard", "delay", "input"] as const) {
-    await registrationOperations([registration(type, record(type))], deps)
-      .call(call(type));
-  }
-  const msg = { msg_id: 1 };
-  assertEquals(seen.action, [{ score: 7 }, { min: 3 }, {
-    deps,
-    queueName: "i-1",
-    msg,
+Deno.test("a leftover signature field from an older registry changes nothing (#773)", async () => {
+  let args: unknown[] = [];
+  const ops = registrationOperations([{
+    ...registration("action", (...a) => {
+      args = a;
+    }),
+    signature: "spec018",
+  } as SyncOperationRegistration]);
+  await ops.call(call("action"));
+  assertEquals(args.slice(0, 3), [{ score: 7 }, { eventType: "SCORE" }, {
+    min: 3,
   }]);
-  assertEquals(seen.guard, [{ score: 7 }, { eventType: "SCORE" }, {
-    params: { min: 3 },
-    deps,
-    queueName: "i-1",
-    msg,
-  }]);
-  assertEquals(seen.delay, [{ score: 7 }, { eventType: "SCORE" }]);
-  assertEquals(seen.input, [{ score: 7 }, { eventType: "SCORE" }]);
 });
 
 Deno.test("has and call miss an unregistered operation", async () => {
-  const ops = registrationOperations([], deps);
+  const ops = registrationOperations([]);
   assertEquals(ops.has("guard", "op"), false);
   await assertRejects(() => ops.call(call("guard")), Error, "no guard op");
 });

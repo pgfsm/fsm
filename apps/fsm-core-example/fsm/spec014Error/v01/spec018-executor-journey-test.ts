@@ -10,9 +10,9 @@
 // period costs no attempt.
 //
 // spec014FlakyOnce fails on meta.attempt 1, so the first step also checks that
-// the attempt reaches the executor. The stubs take SPEC-018's arguments
-// (signature "spec018"), so spec014-journey-test.ts runs the same ones
-// in-process.
+// the attempt reaches the executor. The stubs take SPEC-018's arguments,
+// which the in-process fsmlet passes too (#773), so spec014-journey-test.ts
+// runs the same ones in-process.
 
 import { assert, assertEquals } from "@std/assert";
 // @ts-types="@types/pg"
