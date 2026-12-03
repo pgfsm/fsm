@@ -350,7 +350,7 @@ async function startWay(way: Way): Promise<Fleet> {
   const gateway: SyncWorkerGatewayHandle = await startSyncWorkerGateway(
     { connectionString },
     {
-      syncExecutors: { languages: [way], socketPath: `${dir}/fsmlet.sock` },
+      syncExecutors: { socketPath: `${dir}/fsmlet.sock` },
       syncOperationDeadlineMs: DEADLINE_MS,
       signal: controller.signal,
     },

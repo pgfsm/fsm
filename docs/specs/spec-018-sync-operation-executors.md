@@ -197,15 +197,16 @@ Decision drivers:
   `0600`). Executors connect to it. In Kubernetes, the executor is a sidecar
   container that shares an `emptyDir` for the socket. Locally, it's a second
   process. This mirrors how SDK workers dial the Activity Gateway.
-- The gateway is configured with the sync languages it accepts
-  (`syncExecutors.languages: ["typescript", "python"]`). At startup it calls
-  `registerFsmlet` with **no** FSM versions, so the scheduler routes it nothing.
-  When an executor's registration is accepted (section 5), the gateway updates
-  its `fsm_workerlet` row to add that executor's FSM versions. When an executor
-  unregisters or its stream ends, it removes them again, after a short grace
-  period that lets a restarting executor come back (`registerFsmlet` upserts, so
-  each change is one call). Its row is always the union of its live executors'
-  versions.
+- The gateway accepts an executor of any supported sync language (revised in
+  #769: the required `syncExecutors.languages` list was dropped, since an
+  executor's FSM versions and their digests are what the gateway checks and
+  routes by). At startup it calls `registerFsmlet` with **no** FSM versions, so
+  the scheduler routes it nothing. When an executor's registration is accepted
+  (section 5), the gateway updates its `fsm_workerlet` row to add that
+  executor's FSM versions. When an executor unregisters or its stream ends, it
+  removes them again, after a short grace period that lets a restarting executor
+  come back (`registerFsmlet` upserts, so each change is one call). Its row is
+  always the union of its live executors' versions.
 - TCP and remote executors are out of scope (see Non-goals).
 
 ### 2. What a sync operation receives: pure functions, no database
@@ -291,8 +292,8 @@ The gateway:
   `missing`, `ambiguous`, `drifted`, `undigested` and `unimplemented` results
   keep their meaning. A failing check rejects the registration with every
   problem listed, so that executor's FSM versions are never added.
-- rejects a `Register` whose language isn't in `syncExecutors.languages`, or
-  whose protocol major version isn't the gateway's.
+- rejects a `Register` whose language isn't a supported sync language, or whose
+  protocol major version isn't the gateway's.
 
 ### 6. Protocol
 

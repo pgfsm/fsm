@@ -110,11 +110,9 @@ it), like `fsm-compiler-ts`'s.
   `SyncLanguageConflictError`, exit 1 like `FsmExistsError`. Rust and Go are
   refused (exit 2): no executor until milestone 2.
 - **The fsmlet** is the `sync-gateway` npm script (#762):
-  `npx -y -p
-  @pgfsm/sync-worker-gateway@<SYNC_GATEWAY_VERSION> -- pgfsm-sync-worker-gateway
-  --languages-file sync-worker/sync-executor-languages.json`,
-  pinned like `gateway` (`tool-versions.ts`, baked into the npm build). The
-  compiler rewrites that JSON file on every `add`, so the script never changes.
+  `npx -y -p @pgfsm/sync-worker-gateway@<SYNC_GATEWAY_VERSION> -- pgfsm-sync-worker-gateway`,
+  pinned like `gateway` (`tool-versions.ts`, baked into the npm build), with no
+  arguments: the gateway accepts an executor of any supported language (#769).
   The gateway is AGPL-3.0-only (#761); running it as a tool keeps it out of the
   project's own files, as with the Activity Gateway. `run-sync-worker.ts`
   (`deno task dev`, in-process) stays for TypeScript-only projects.

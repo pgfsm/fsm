@@ -10,29 +10,27 @@ serves.
 ## Run it
 
 In a project made by [`@pgfsm/cli`](https://www.npmjs.com/package/@pgfsm/cli),
-`npm run sync-gateway` runs it with the project's executor languages; then start
-one executor per language (the project's README lists the commands). Directly:
+`npm run sync-gateway` runs it; then start one executor per language the
+project's FSMs use (the project's README lists the commands). Directly:
 
 ```bash
-npx -y -p @pgfsm/sync-worker-gateway -- pgfsm-sync-worker-gateway --languages typescript,python
-npx -y -p @pgfsm/sync-worker-gateway -- pgfsm-sync-worker-gateway --languages-file sync-worker/sync-executor-languages.json
+npx -y -p @pgfsm/sync-worker-gateway -- pgfsm-sync-worker-gateway
 ```
 
-| Option                    | Default                                                                   |
-| ------------------------- | ------------------------------------------------------------------------- |
-| `-l, --languages <list>`  | required, or `--languages-file`                                           |
-| `--languages-file <path>` | a JSON array of languages, as `@pgfsm/compiler` writes it                 |
-| `-s, --socket <path>`     | `$PGFSM_SYNC_EXECUTOR_SOCKET`, else `/tmp/pgfsm-sync-worker-gateway.sock` |
-| `-d, --db-url <url>`      | `$DATABASE_URL`                                                           |
-| `--fsmlet-id <uuid>`      | random                                                                    |
-| `--max-concurrency <n>`   | 8 instances at once                                                       |
-| `--deadline-ms <n>`       | 10 000: a call past it fails that attempt                                 |
-| `--grace-ms <n>`          | 5 000: how long a lost executor has to come back                          |
+| Option                  | Default                                                                   |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `-s, --socket <path>`   | `$PGFSM_SYNC_EXECUTOR_SOCKET`, else `/tmp/pgfsm-sync-worker-gateway.sock` |
+| `-d, --db-url <url>`    | `$DATABASE_URL`                                                           |
+| `--fsmlet-id <uuid>`    | random                                                                    |
+| `--max-concurrency <n>` | 8 instances at once                                                       |
+| `--deadline-ms <n>`     | 10 000: a call past it fails that attempt                                 |
+| `--grace-ms <n>`        | 5 000: how long a lost executor has to come back                          |
 
-It reads `.env` from the working directory. The database needs fsm_core
-installed and the FSM definitions loaded; an executor's registration is rejected
-if its fsm.json digests differ from the loaded ones. SIGINT or SIGTERM stops it
-gracefully.
+It accepts an executor of any supported sync language (TypeScript and Python
+today); what it checks is the FSM versions an executor registers. It reads
+`.env` from the working directory. The database needs fsm_core installed and the
+FSM definitions loaded; an executor's registration is rejected if its fsm.json
+digests differ from the loaded ones. SIGINT or SIGTERM stops it gracefully.
 
 As a library: `startSyncWorkerGateway` / `runSyncWorkerGateway`.
 

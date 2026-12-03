@@ -15,7 +15,6 @@ import {
   writeAggregateSyncOperationRegistry,
   writeOperationModule,
   writePythonSyncExecutor,
-  writeSyncExecutorLanguages,
   writeSyncOperationRegistry,
   writeSyncWorkerRunner,
 } from "./operation-logic-scaffold.ts";
@@ -321,16 +320,6 @@ async function writeSyncAggregateArtifacts(
     logger.info("Wrote {runFile} and {pyprojectFile}", {
       runFile,
       pyprojectFile,
-    });
-  }
-
-  if (tsAggregate || pyAggregate) {
-    const { file, languages } = await writeSyncExecutorLanguages(
-      `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}`,
-    );
-    logger.info("Wrote {file} (executor languages: {languages})", {
-      file,
-      languages: languages.join(", "),
     });
   }
 }

@@ -29,10 +29,7 @@ import {
   executorOperations,
   type SendCall,
 } from "./executor/executor-operations.ts";
-import {
-  isSyncExecutorLanguage,
-  SYNC_EXECUTOR_LANGUAGES,
-} from "./executor/protocol.ts";
+import { SYNC_EXECUTOR_LANGUAGES } from "./executor/protocol.ts";
 import { ServedVersions } from "./served-versions.ts";
 
 const logger = getLogger(["@pgfsm/fsmlet", "gateway"]);
@@ -46,10 +43,11 @@ const HEARTBEAT_INTERVAL_MS = 5_000;
 const FALLBACK_POLL_INTERVAL_MS = 30_000;
 const DRAIN_POLL_MS = 100;
 
-/** Which executors a sync worker gateway accepts, and where (SPEC-018). */
+/**
+ * Where a sync worker gateway's executors dial (SPEC-018). It accepts an
+ * executor of any supported sync language (`SYNC_EXECUTOR_LANGUAGES`, #769).
+ */
 export type SyncExecutorsOptions = {
-  /** The sync languages it accepts executors for, e.g. `["typescript", "python"]`. */
-  languages: string[];
   /** The Unix socket it listens on (created with mode 0600). */
   socketPath: string;
 };
@@ -93,24 +91,7 @@ export type SyncWorkerGatewayHandle = {
 
 /** Throws a TypeError for an unusable `syncExecutors`, before connecting. */
 export function validateSyncExecutors(syncExecutors: SyncExecutorsOptions) {
-  const { languages, socketPath } = syncExecutors ?? {};
-  if (!Array.isArray(languages) || languages.length === 0) {
-    throw new TypeError(
-      "syncExecutors.languages must name at least one sync language",
-    );
-  }
-  for (const language of languages) {
-    if (!isSyncExecutorLanguage(language)) {
-      throw new TypeError(
-        `syncExecutors.languages: ${JSON.stringify(language)} isn't one of ${
-          SYNC_EXECUTOR_LANGUAGES.join(", ")
-        }`,
-      );
-    }
-  }
-  if (new Set(languages).size !== languages.length) {
-    throw new TypeError("syncExecutors.languages lists a language twice");
-  }
+  const { socketPath } = syncExecutors ?? {};
   if (typeof socketPath !== "string" || socketPath === "") {
     throw new TypeError("syncExecutors.socketPath must be a non-empty path");
   }
@@ -173,7 +154,7 @@ export async function startSyncWorkerGateway(
   const deadlineMs = options.syncOperationDeadlineMs ??
     DEFAULT_SYNC_OPERATION_DEADLINE_MS;
   const graceMs = options.executorGraceMs ?? DEFAULT_EXECUTOR_GRACE_MS;
-  const { languages, socketPath } = options.syncExecutors;
+  const { socketPath } = options.syncExecutors;
   const { signal } = options;
   const fsmletId = options.fsmletId ?? crypto.randomUUID();
   const maxConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
@@ -182,7 +163,6 @@ export async function startSyncWorkerGateway(
   const deps = { db: pool, useSupabase: false };
   let listenClient: PoolClient | undefined;
   const registry = new ExecutorRegistry({
-    expectedLanguages: languages,
     checkDefinitions: async (modules, digests, operations) =>
       classifyFsmDefinitions(
         modules,
@@ -229,7 +209,7 @@ export async function startSyncWorkerGateway(
   }
   logger.info(
     "Sync worker gateway {fsmletId} listening on {socketPath} for {languages} executors",
-    { fsmletId, socketPath, languages: languages.join(", ") },
+    { fsmletId, socketPath, languages: SYNC_EXECUTOR_LANGUAGES.join(", ") },
   );
   // AGPL-3.0 §13 (#761): every entry point starts here, the CLI and any
   // library caller alike.

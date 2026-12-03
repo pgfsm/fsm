@@ -30,7 +30,6 @@ async function withExecutor(
   const dir = await Deno.makeTempDir();
   const socketPath = `${dir}/fsmlet.sock`;
   const registry = new ExecutorRegistry({
-    expectedLanguages: ["python"],
     checkDefinitions: noProblems,
   });
   const server = new SyncExecutorServer({ socketPath, registry });

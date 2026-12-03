@@ -471,25 +471,6 @@ async function collectSyncOperationRegistryGroups(
 }
 
 /**
- * The executor languages (TypeScript, Python) that have at least one FSM
- * version's registry under `<absSyncWorkerRootDir>/<lang>/`: what the gateway
- * should accept (`sync-executor-languages.json`, #762).
- */
-export async function syncExecutorLanguagesOnDisk(
-  absSyncWorkerRootDir: string,
-): Promise<SyncRegistryLang[]> {
-  const languages: SyncRegistryLang[] = [];
-  for (const lang of ["typescript", "python"] as const) {
-    const groups = await collectSyncOperationRegistryGroups(
-      `${absSyncWorkerRootDir}/${lang}`,
-      lang,
-    );
-    if (groups.length > 0) languages.push(lang);
-  }
-  return languages;
-}
-
-/**
  * Writes ONE aggregate sync-operation registry at
  * `<absSyncWorkerLangDir>/sync-operation-registry-aggregate.generated.ts`
  * (Python: `sync_operation_registry_aggregate_generated.py`) — combining every
@@ -535,12 +516,6 @@ export async function writeAggregateSyncOperationRegistry(
 
 const RUN_SYNC_WORKER_FILE_NAME = "run-sync-worker.ts";
 const RUN_SYNC_EXECUTOR_FILE_NAME = "run-sync-executor.ts";
-/**
- * `sync-worker/sync-executor-languages.json` (#762): the executor languages
- * with FSM versions, which a project's `npm run sync-gateway` passes to
- * `pgfsm-sync-worker-gateway --languages-file`.
- */
-export const SYNC_EXECUTOR_LANGUAGES_FILE_NAME = "sync-executor-languages.json";
 const SYNC_WORKER_DENO_JSON_FILE_NAME = "deno.json";
 const PY_RUN_SYNC_EXECUTOR_FILE_NAME = "run_sync_executor.py";
 const PY_SYNC_EXECUTOR_PYPROJECT_FILE_NAME = "pyproject.toml";
@@ -600,24 +575,6 @@ export async function writeSyncWorkerRunner(
   );
 
   return { runFile, executorFile, denoJsonFile };
-}
-
-/**
- * Writes `<absSyncWorkerRootDir>/sync-executor-languages.json` (generated,
- * rewritten every run, #762): the executor languages with at least one FSM
- * version on disk (see {@linkcode syncExecutorLanguagesOnDisk}), as a JSON
- * array. The fsmlet, `pgfsm-sync-worker-gateway --languages-file`, accepts
- * executors of these languages; an empty array makes it refuse to start.
- */
-export async function writeSyncExecutorLanguages(
-  absSyncWorkerRootDir: string,
-): Promise<{ file: string; languages: SyncRegistryLang[] }> {
-  const languages = (await syncExecutorLanguagesOnDisk(absSyncWorkerRootDir))
-    .sort();
-  await Deno.mkdir(absSyncWorkerRootDir, { recursive: true });
-  const file = `${absSyncWorkerRootDir}/${SYNC_EXECUTOR_LANGUAGES_FILE_NAME}`;
-  await writeOwnedFile(file, JSON.stringify(languages) + "\n", "generated");
-  return { file, languages };
 }
 
 /**

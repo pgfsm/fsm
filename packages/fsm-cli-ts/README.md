@@ -28,7 +28,6 @@ my-app/
 ├── fsm/<name>/<vNN>/       # compiled fsm.json (+ xstate-fsm.json)
 ├── sync-worker/
 │   ├── typescript/         # TypeScript sync logic and its executor
-│   ├── sync-executor-languages.json  # languages in use, for npm run sync-gateway
 │   └── python/             # Python sync logic + executor, once an FSM uses it
 └── async-worker/
     ├── typescript/         # actors, one runnable project per language —

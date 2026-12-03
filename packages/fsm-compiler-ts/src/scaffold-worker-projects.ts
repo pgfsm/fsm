@@ -10,7 +10,6 @@ import {
   writeAggregateActorsRegistry,
   writeAggregateGoRegistry,
   writeAggregateSyncOperationRegistry,
-  writeSyncExecutorLanguages,
   writeSyncWorkerRunner,
   writeWorkerSdk,
 } from "./operation-logic-scaffold.ts";
@@ -71,8 +70,6 @@ export function scaffoldWorkerProjects(
       projectName,
     );
     tsFiles.push(runFile, executorFile);
-    // What `npm run sync-gateway` accepts (#762); empty until an FSM is added.
-    await writeSyncExecutorLanguages(`${writeRootAbsPath}/sync-worker`);
 
     const actors = await collectRegisteredActorsFromAsyncWorkerDir(
       writeRootAbsPath,

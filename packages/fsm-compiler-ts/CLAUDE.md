@@ -838,22 +838,17 @@ both entry points against the SDKs from source;
 same in Python (imports the aggregate, builds a `SyncExecutor`, calls every
 stub).
 
-## The executor languages file (SPEC-018, #740, #762)
+## How a project runs the gateway (SPEC-018, #740, #762, #769)
 
 A project runs its fsmlet, `@pgfsm/sync-worker-gateway` (AGPL-3.0-only, #761),
 as a tool: `@pgfsm/cli create`'s `npm run sync-gateway` script runs
-`pgfsm-sync-worker-gateway --languages-file sync-worker/sync-executor-languages.json`
-through npx, like the Activity Gateway's `npm run gateway`. No generated file
-imports it. (#740 briefly scaffolded a `run-sync-gateway.ts` importing it and a
-`sync-executor-languages.generated.ts`; #762 replaced both before any release.)
-
-The compiler writes `sync-worker/sync-executor-languages.json` (generated,
-rewritten every run, `writeSyncExecutorLanguages`): a sorted JSON array of the
-executor languages with at least one FSM version's registry on disk
-(`syncExecutorLanguagesOnDisk`). `writeSyncAggregateArtifacts` writes it after
-the aggregates, and `scaffoldWorkerProjects` writes it for `create` (`[]` until
-an FSM is added, which the gateway refuses with a clear error). The generated
-`deno.json` holds the executor's and the in-process fsmlet's imports only.
+`pgfsm-sync-worker-gateway` through npx, like the Activity Gateway's
+`npm run gateway`. No generated file imports it, and the compiler writes nothing
+for it: the gateway accepts an executor of any supported language (#769). (#740
+scaffolded a `run-sync-gateway.ts` and a TS languages module, and #762 a
+`sync-worker/sync-executor-languages.json` the gateway read; both were removed
+before any release.) The generated `deno.json` holds the executor's and the
+in-process fsmlet's imports only.
 
 ## npm publish (`deno task build:npm`)
 

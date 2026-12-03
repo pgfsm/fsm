@@ -3,8 +3,8 @@
 //
 // Runs this project's TypeScript sync operations (actions, guards, delays and
 // input mappers) as a sync executor (SPEC-018): it dials the fsmlet started
-// as @pgfsm/sync-worker-gateway (`pgfsm-sync-worker-gateway --socket <path>
-// --languages typescript`) and answers its calls. No database connection.
+// as @pgfsm/sync-worker-gateway (`pgfsm-sync-worker-gateway --socket <path>`)
+// and answers its calls. No database connection.
 //
 //   deno task executor
 //

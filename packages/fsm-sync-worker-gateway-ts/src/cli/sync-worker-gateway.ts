@@ -16,15 +16,12 @@ import {
   SettingsError,
 } from "./settings.ts";
 
-const USAGE =
-  `Usage: pgfsm-sync-worker-gateway (--languages <a,b> | --languages-file <path>) [options]
+const USAGE = `Usage: pgfsm-sync-worker-gateway [options]
 
 Runs an fsmlet whose sync operations run in executors that dial its Unix
-socket (SPEC-018). Reads .env from the working directory.
+socket (SPEC-018). Accepts an executor of any supported sync language. Reads
+.env from the working directory.
 
-  -l, --languages <list>       Sync languages to accept, e.g. typescript,python
-      --languages-file <path>  A JSON array of them instead, e.g. a project's
-                               sync-worker/sync-executor-languages.json
   -s, --socket <path>          Unix socket executors dial, created 0600 (default:
                                $PGFSM_SYNC_EXECUTOR_SOCKET, else ${DEFAULT_SYNC_EXECUTOR_SOCKET_PATH})
   -d, --db-url <url>           Database URL (default: $DATABASE_URL)
@@ -34,11 +31,14 @@ socket (SPEC-018). Reads .env from the working directory.
       --grace-ms <n>           How long a lost executor has to return (default ${DEFAULT_EXECUTOR_GRACE_MS})
   -h, --help                   Show this help`;
 
+const fail = (message: string): never => {
+  console.error(`${message}\n\n${USAGE}`);
+  Deno.exit(2);
+};
+
 const args = parseArgs(Deno.args, {
   string: [
     "socket",
-    "languages",
-    "languages-file",
     "db-url",
     "fsmlet-id",
     "max-concurrency",
@@ -46,7 +46,10 @@ const args = parseArgs(Deno.args, {
     "grace-ms",
   ],
   boolean: ["help"],
-  alias: { h: "help", s: "socket", l: "languages", d: "db-url" },
+  alias: { h: "help", s: "socket", d: "db-url" },
+  // An unknown flag fails, so a removed one (--languages, --languages-file,
+  // #769) isn't silently ignored.
+  unknown: (arg) => fail(`unknown argument ${arg}`),
 });
 
 if (args.help) {
@@ -54,10 +57,6 @@ if (args.help) {
   Deno.exit(0);
 }
 
-const fail = (message: string): never => {
-  console.error(`${message}\n\n${USAGE}`);
-  Deno.exit(2);
-};
 const int = (name: string, value: string | undefined) => {
   if (value === undefined) return undefined;
   const n = Number(value);
@@ -69,16 +68,12 @@ dotenv.config({ path: ".env" });
 
 let settings: GatewaySettings;
 try {
-  settings = resolveSettings(
-    args,
-    (name) => Deno.env.get(name),
-    (path) => Deno.readTextFileSync(path),
-  );
+  settings = resolveSettings(args, (name) => Deno.env.get(name));
 } catch (error) {
   if (!(error instanceof SettingsError)) throw error;
   fail(error.message);
 }
-const { socketPath, languages, connectionString } = settings!;
+const { socketPath, connectionString } = settings!;
 
 await configureLogging({
   levels: {
@@ -104,7 +99,7 @@ Deno.addSignalListener("SIGINT", onSignal);
 if (Deno.build.os !== "windows") Deno.addSignalListener("SIGTERM", onSignal);
 
 await runSyncWorkerGateway({ connectionString }, {
-  syncExecutors: { languages, socketPath },
+  syncExecutors: { socketPath },
   fsmletId: args["fsmlet-id"],
   maxConcurrency: int("max-concurrency", args["max-concurrency"]),
   syncOperationDeadlineMs: int("deadline-ms", args["deadline-ms"]),

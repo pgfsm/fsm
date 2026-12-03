@@ -16,7 +16,6 @@ import {
 
 const socketPath = Deno.args[0];
 const registry = new ExecutorRegistry({
-  expectedLanguages: ["python"],
   checkDefinitions: () => Promise.resolve([]),
 });
 const server = new SyncExecutorServer({ socketPath, registry });

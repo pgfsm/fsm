@@ -262,12 +262,15 @@ async function runProject(
     PGFSM_SYNC_EXECUTOR_ID: `spec018-cli-${lang}`,
   };
   const ts = `${project}/sync-worker/typescript`;
-  // `npm run sync-gateway`'s arguments, after `-- pgfsm-sync-worker-gateway`.
+  // `npm run sync-gateway`'s arguments, after `-- pgfsm-sync-worker-gateway`
+  // (none since #769, but the test follows the script).
   const script: string = JSON.parse(
     await Deno.readTextFile(`${project}/package.json`),
   ).scripts["sync-gateway"];
-  const marker = " -- pgfsm-sync-worker-gateway ";
+  const marker = " -- pgfsm-sync-worker-gateway";
   assertEquals(script.includes(marker), true, script);
+  const scriptArgs = script.slice(script.indexOf(marker) + marker.length)
+    .split(" ").filter(Boolean);
   const gateway = spawn(
     "gateway",
     Deno.execPath(),
@@ -277,7 +280,7 @@ async function runProject(
       "--config",
       GATEWAY_CONFIG,
       GATEWAY_CLI,
-      ...script.slice(script.indexOf(marker) + marker.length).split(" "),
+      ...scriptArgs,
     ],
     project,
     env,

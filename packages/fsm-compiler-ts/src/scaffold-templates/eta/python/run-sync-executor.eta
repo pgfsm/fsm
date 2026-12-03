@@ -3,8 +3,8 @@
 # (what @pgfsm/cli uses) never rewrites it once it exists.
 """Runs this project's Python sync operations (actions, guards, delays and
 input mappers) as a sync executor (SPEC-018): it dials the fsmlet started as
-@pgfsm/sync-worker-gateway (`pgfsm-sync-worker-gateway --socket <path>
---languages python`) and answers its calls. No database connection.
+@pgfsm/sync-worker-gateway (`pgfsm-sync-worker-gateway --socket <path>`) and
+answers its calls. No database connection.
 
 USAGE
   uv run run_sync_executor.py
