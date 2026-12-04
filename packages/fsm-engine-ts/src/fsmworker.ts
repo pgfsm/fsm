@@ -173,6 +173,7 @@ export async function startFSMWorker(
             macrostepV2Result.raised_events,
             next.source === "internal" ? next.event : null,
             macrostepV2Result.fsm_instance_data_save_fsm_error,
+            macrostepV2Result.fsm_instance_data_save_fsm_output,
           );
           return {
             archiveResult,

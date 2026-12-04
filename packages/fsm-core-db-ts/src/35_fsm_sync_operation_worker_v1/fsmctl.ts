@@ -348,6 +348,13 @@ export async function archiveEventFromFsmTypeWorker(
    */
   fsm_instance_data_save_fsm_error:
     ArchiveWorkerArgs["fsm_instance_data_save_fsm_error"] = null,
+  /**
+   * The machine's output (fsm_core 1.4.0, #781), saved with status done and
+   * sent to a parent FSM as its xstate.done.actor event's data; null when the
+   * machine has none (a child then sends its context, as before).
+   */
+  fsm_instance_data_save_fsm_output:
+    ArchiveWorkerArgs["fsm_instance_data_save_fsm_output"] = null,
 ): Promise<Json> {
   try {
     const text = `
@@ -366,7 +373,8 @@ export async function archiveEventFromFsmTypeWorker(
         $12::jsonb,
         $13::jsonb,
         $14::jsonb,
-        $15::jsonb
+        $15::jsonb,
+        $16::jsonb
       ) AS result;
     `;
     const values = [
@@ -385,6 +393,7 @@ export async function archiveEventFromFsmTypeWorker(
       toJsonbParam(raised_events ?? []),
       toJsonbParam(processed_internal_event),
       toJsonbParam(fsm_instance_data_save_fsm_error),
+      toJsonbParam(fsm_instance_data_save_fsm_output),
     ];
     const res = await deps.db.query<{ result: Json }>(text, values);
     return res.rows?.[0]?.result ?? null;

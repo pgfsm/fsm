@@ -259,8 +259,13 @@ $$ LANGUAGE plpgsql;
 -- - past 100 internal events in a row (the archive's cycle cap), status error
 --   with the archive's infinite-loop message, after that event's microstep.
 --
+-- - a final state's static output becomes its done.state event's
+--   eventPayload, and the root's static output the macrostep's output
+--   (#781); an output sync operation (outputName) can't run in SQL, so it
+--   gives null here.
+--
 -- Returns the final updated_state_value, updated_state_value_node_set, done,
--- status (active, done or error) and error, and microsteps: one entry per
+-- status (active, done or error), error and output, and microsteps: one entry per
 -- microstep, in order, each its event ({eventType}) and the whole
 -- microstep_v2 result, so the actions' order across microsteps is kept.
 CREATE OR REPLACE FUNCTION fsm_core.macrostep_v2(
@@ -285,6 +290,7 @@ DECLARE
 	is_done BOOLEAN := FALSE;
 	result_status TEXT := 'active';
 	result_error JSONB;
+	result_output JSONB;
 BEGIN
 	current_value := fsm_core.build_nested_json_recursive(paths := current_nodes);
 
@@ -340,14 +346,24 @@ BEGIN
 		END IF;
 
 		-- A top-level final state: the machine is done; nothing more runs.
+		-- Its output is the root's (#781).
 		IF COALESCE((microstep_result->>'done')::BOOLEAN, FALSE) THEN
 			is_done := TRUE;
 			result_status := 'done';
+			result_output := microstep_result #> '{root_output,output}';
 			EXIT;
 		END IF;
 
-		-- The internal queue, drained before the macrostep ends.
-		internal_queue := internal_queue || COALESCE(microstep_result->'raised_events', '[]'::jsonb);
+		-- The internal queue, drained before the macrostep ends. A done.state
+		-- event's output (#781) becomes its eventPayload, as the worker does.
+		internal_queue := internal_queue || COALESCE((
+			SELECT jsonb_agg(
+				CASE WHEN e.ev ? 'source'
+					THEN (e.ev - 'source') || jsonb_build_object('eventPayload', e.ev #> '{source,output}')
+					ELSE e.ev
+				END ORDER BY e.n)
+			FROM jsonb_array_elements(microstep_result->'raised_events') WITH ORDINALITY AS e(ev, n)
+		), '[]'::jsonb);
 		EXIT WHEN jsonb_array_length(internal_queue) = 0;
 		current_event := internal_queue->0;
 		internal_queue := internal_queue - 0;
@@ -360,6 +376,7 @@ BEGIN
 		'done', is_done,
 		'status', result_status,
 		'error', result_error,
+		'output', result_output,
 		'microsteps', microsteps
 	);
 END;

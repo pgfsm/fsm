@@ -11,7 +11,9 @@ const schema = JSON.parse(await Deno.readTextFile(schemaPath));
 const ts = await compile(schema, "FsmMachineJson", {
   additionalProperties: false,
   bannerComment:
-    "/**\n * AUTO-GENERATED — do not edit by hand.\n * Source: packages/database-src/fsm.machine.schema.v3.json\n * Regenerate with: deno task generate:fsm-types (run from packages/database-src)\n */",
+    // json-schema-to-typescript writes `{}` for an object schema without
+    // properties (output, input: any JSON value).
+    "// deno-lint-ignore-file ban-types\n/**\n * AUTO-GENERATED — do not edit by hand.\n * Source: packages/database-src/fsm.machine.schema.v3.json\n * Regenerate with: deno task generate:fsm-types (run from packages/database-src)\n */",
 });
 
 await Deno.mkdir(

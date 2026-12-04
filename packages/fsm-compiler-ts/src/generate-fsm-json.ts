@@ -478,6 +478,72 @@ export function addInvokeInputs(
 }
 
 /**
+ * Pure (#781): writes each final state's and the root's static `output` into
+ * the FSM JSON, read from the machine's raw config, the way
+ * {@linkcode addInvokeInputs} reads `input`. XState keeps `output` only on
+ * final states and the root (the machine's output), so only those are read.
+ *
+ * - A static value is written as `output`. It must be JSON (it's stored in
+ *   fsm.json; toJSON() would turn a Date into a string, for example).
+ * - A function isn't supported yet (it will be an output sync operation,
+ *   `outputName`): it's left out, as before, and its state path is returned
+ *   in `outputFunctions` for the caller to warn about.
+ */
+export function addStaticOutputs(
+  fsmJSON: FsmDraftStateNode,
+  machineConfig: unknown,
+): { fulljson: FsmDraftStateNode; outputFunctions: string[] } {
+  const clone: FsmDraftStateNode = JSON.parse(JSON.stringify(fsmJSON));
+  const outputFunctions: string[] = [];
+  if (!isPlainObject(machineConfig)) {
+    return { fulljson: clone, outputFunctions };
+  }
+
+  function apply(
+    config: Record<string, unknown>,
+    node: FsmDraftStateNode,
+    path: string[],
+  ) {
+    const where = path.join(".") || "(root)";
+    const draft = node as Record<string, unknown>;
+    delete draft.output;
+    if (!("output" in config) || config.output === undefined) return;
+    if (typeof config.output === "function") {
+      outputFunctions.push(where);
+      return;
+    }
+    const output = withoutUndefinedProperties(config.output);
+    if (!isJsonValue(output)) {
+      throw new Error(
+        `The static output of ${where} isn't JSON (it would change when stored); use JSON values (#781)`,
+      );
+    }
+    draft.output = JSON.parse(JSON.stringify(output));
+  }
+
+  function visit(
+    config: Record<string, unknown>,
+    node: FsmDraftStateNode,
+    path: string[],
+  ) {
+    const states = isPlainObject(config.states) ? config.states : {};
+    const nodeStates = (node.states ?? {}) as Record<string, FsmDraftStateNode>;
+    for (const [key, childConfig] of Object.entries(states)) {
+      const child = nodeStates[key];
+      if (!child || !isPlainObject(childConfig)) continue;
+      if (childConfig.type === "final") {
+        apply(childConfig, child, [...path, key]);
+      }
+      visit(childConfig, child, [...path, key]);
+    }
+  }
+
+  apply(machineConfig, clone, []);
+  visit(machineConfig, clone, []);
+  return { fulljson: clone, outputFunctions };
+}
+
+/**
  * The input function sources a compile wrote next to fsm.json (SPEC-013), or
  * `{}` when there are none.
  */
@@ -574,10 +640,23 @@ async function compileMachineFile(
 
   // step 6 — addInvokeInputs (pure, SPEC-013): invoke input (literal or
   // inputName) and a static context, read from the raw machine config.
-  const { fulljson: fsmJSON, inputMappers } = addInvokeInputs(
+  const { fulljson: withInputs, inputMappers } = addInvokeInputs(
     withDefaults,
     machineConfig.config,
   );
+
+  // step 7 — addStaticOutputs (pure, #781): a final state's and the root's
+  // static output, read from the raw machine config.
+  const { fulljson: fsmJSON, outputFunctions } = addStaticOutputs(
+    withInputs,
+    machineConfig.config,
+  );
+  for (const where of outputFunctions) {
+    logger.warn(
+      "The output of {where} is a function, which isn't supported yet: it's left out of fsm.json (#781)",
+      { where },
+    );
+  }
 
   return { xstateFsmJSON, fsmJSON, inputMappers };
 }

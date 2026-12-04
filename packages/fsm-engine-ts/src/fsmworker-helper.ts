@@ -18,6 +18,11 @@ import {
 import { stateValueWithoutRoot } from "./state-value.ts";
 import { orderEntryActions } from "./entry-actions.ts";
 import { selectTransitions } from "./select-transitions.ts";
+import {
+  type OutputResolver,
+  RaisedEventOutputs,
+  resolveMachineOutput,
+} from "./output.ts";
 import { delayedEventType, resolveRaiseDelay } from "./delays.ts";
 import { invokeWithInput } from "./invoke-input.ts";
 import { callSyncOperation } from "./sync-operation-error.ts";
@@ -167,7 +172,7 @@ export async function macrostepV2(
     fsm_instance_data_save_fsm_state: {},
     fsm_instance_data_save_fsm_context: {} as Json,
     fsm_instance_data_save_fsm_error: null as Json,
-    fsm_instance_data_save_fsm_output: {},
+    fsm_instance_data_save_fsm_output: null as Json,
     fsm_instance_data_save_fsm_xstate_state: {},
     raised_events: [] as Json[],
     exit_actions: [] as Json[],
@@ -320,7 +325,29 @@ export async function macrostepV2(
     microstepResult.entry_actions,
     microstepResult.initial_actions,
   );
+  // The outputs of the final states this microstep entered (#781), each put
+  // on its done.state event. XState resolves one after the entry actions of
+  // the states entered up to that final state, with the context then and the
+  // event of this step.
+  const raisedOutputs = new RaisedEventOutputs(microstepResult.raised_events);
+  const resolveOutput: OutputResolver = (source) => {
+    if ("output" in source) return Promise.resolve(source.output);
+    if (source.outputName !== undefined) {
+      // An output function (outputName) needs the output sync operation,
+      // which this engine doesn't run yet (#781, the second step).
+      logger.error(
+        "Output {outputName} is an output function, which isn't supported yet; the output is undefined",
+        { outputName: source.outputName },
+      );
+    }
+    return Promise.resolve(undefined);
+  };
   for (const action of entry_actions) {
+    await raisedOutputs.resolveBefore(
+      Number((action as { fsm_order?: unknown }).fsm_order ?? 0),
+      step.event,
+      resolveOutput,
+    );
     // find actions implementations and execute fn
     // do comapre based on type or  action_type
     // example  // type === xstate.raise or action_type === raise
@@ -417,9 +444,20 @@ export async function macrostepV2(
     }
   }
 
-  // Done (a top-level final state): XState then runs every remaining state's
-  // exit actions, deepest first, and stops the machine's children (#518).
+  await raisedOutputs.resolveAll(step.event, resolveOutput);
+
+  // Done (a top-level final state): the machine's output is the root's,
+  // resolved with the root's done.state event (XState's getMachineOutput,
+  // #781). XState then runs every remaining state's exit actions, deepest
+  // first, and stops the machine's children (#518).
   const done = (microstepResult as { done?: unknown }).done === true;
+  const machineOutput = done
+    ? await resolveMachineOutput(
+      microstepResult.root_output,
+      raisedOutputs,
+      resolveOutput,
+    )
+    : undefined;
   if (done) {
     await runExitActions(
       (microstepResult.completion_exit_actions ?? []) as typeof exit_actions,
@@ -485,15 +523,16 @@ export async function macrostepV2(
   // The error saved with status error; null keeps the instance's error.
   macroSaveFnPayload.fsm_instance_data_save_fsm_error =
     unhandledActorError === undefined ? null : unhandledActorError;
-  macroSaveFnPayload.fsm_instance_data_save_fsm_output = {};
+  // The machine's output, saved with status done; null when it has none.
+  macroSaveFnPayload.fsm_instance_data_save_fsm_output = machineOutput ?? null;
 
   macroSaveFnPayload.fsm_instance_data_save_fsm_xstate_state =
     microstepResult?.updated_state_value ?? null;
 
-  // The done.state events this microstep raised go to the archive unchanged,
-  // which puts them on the instance's internal event queue (SPEC-010, #519).
-  macroSaveFnPayload.raised_events = (microstepResult.raised_events ??
-    []) as Json[];
+  // The done.state events this microstep raised go to the archive, which puts
+  // them on the instance's internal event queue (SPEC-010, #519), each with
+  // its final state's output as eventPayload (#781).
+  macroSaveFnPayload.raised_events = raisedOutputs.events();
 
   macroSaveFnPayload.exit_actions = exit_actions;
   macroSaveFnPayload.transition_actions = transition_actions;

@@ -223,6 +223,12 @@ export async function microstep(
    * actions, like a state's exit actions.
    */
   completion_exit_actions?: Json;
+  /**
+   * When `done` and the machine's root has an output (fsm_core 1.4.0, #781):
+   * `{ doneEvent, output | outputName }`, the root's output and the type of
+   * the root's done.state event (among `raised_events`) it is resolved with.
+   */
+  root_output?: Json;
 }> {
   try {
     const transitionRecordsJson = JSON.stringify(transition_records ?? []);
@@ -261,6 +267,7 @@ export async function microstep(
         done?: boolean;
         raised_events?: Json;
         completion_exit_actions?: Json;
+        root_output?: Json;
       };
     }>(text, values);
     return (

@@ -52,6 +52,8 @@ CREATE TABLE fsm_core.fsm_states (
   
   invoke JSONB,                       -- Array of invoke objects (optional)
   data JSONB,                         -- Data for final state (optional)
+  output JSONB,                       -- A final state's or the root's static output (#781, optional)
+  output_name TEXT,                   -- The output sync operation computing it (#781, optional)
   
   history TEXT,                       -- History type for history state (optional)
   fsm_version TEXT,                        -- Version (optional)

@@ -1,5 +1,5 @@
 begin;
-select plan(88);
+select plan(91);
 
 select has_function('fsm_core', 'start_async_operation_for_worker_v2',
   ARRAY['text', 'text', 'jsonb', 'text', 'text', 'text', 'text', 'uuid', 'text', 'text'],
@@ -15,8 +15,8 @@ select hasnt_function('fsm_core', 'send_event_to_queue_from_fsm_instance_id_v2',
 select hasnt_function('fsm_core', 'create_async_op_queue_and_send_event_from_fsm_instance_id_v2',
   'the old async operation name is gone (#526)');
 select has_function('fsm_core', 'archive_event_from_fsm_type_worker_v2',
-  ARRAY['text', 'bigint', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb'],
-  'archive_event_from_fsm_type_worker_v2(...) exists, with raised_events, processed_internal_event (#519) and the error to save (#520)');
+  ARRAY['text', 'bigint', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb'],
+  'archive_event_from_fsm_type_worker_v2(...) exists, with raised_events, processed_internal_event (#519), the error (#520) and the output (#781) to save');
 
 delete from fsm_core.fsm_async_operation_queue_event_logs where async_operation_queue_name like 'pFsm_v1_%';
 delete from fsm_core.fsm_instance where fsm_name = 'srcFsm' and fsm_version = 'v1';
@@ -310,6 +310,27 @@ select results_eq(
   'a child ending in error sends xstate.error.actor.<invoke id> (#523)'
 );
 
+-- #781: a child with an output sends it (XState's event.output), not its
+-- context, and saves it as its own output.
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id)
+values ('55556666-7777-8888-9999-000011113333'::uuid, 'chChild', 'v1', '44445555-6666-7777-8888-999900001111'::uuid, '2.chParent.WithOutput');
+select pgmq.create(queue_name := '55556666-7777-8888-9999-000011113333');
+select pgmq.send(queue_name := '55556666-7777-8888-9999-000011113333', msg := '{"finish": 1}'::jsonb);
+select results_eq(
+  $$ select (fsm_core.archive_event_from_fsm_type_worker_v2(
+       '55556666-7777-8888-9999-000011113333', 1::bigint,
+       NULL, NULL, NULL, NULL, NULL, NULL,
+       '"done"'::jsonb, '"Finished"'::jsonb, '{"n": 3}'::jsonb, '{}'::jsonb,
+       fsm_instance_data_save_fsm_output := '{"total": 3}'::jsonb))->'parent_notify_result'->'queue_data'->'eventData'->'eventPayload' $$,
+  $$ values ('{"total": 3}'::jsonb) $$,
+  'a child with an output sends it to its parent with xstate.done.actor.<invoke id>, not its context (#781)'
+);
+select results_eq(
+  $$ select fsm_instance_output from fsm_core.fsm_instance where id = '55556666-7777-8888-9999-000011113333'::uuid $$,
+  $$ values ('{"total": 3}'::jsonb) $$,
+  'status done saves the output passed as the instance''s output (#781)'
+);
+
 -- #526: a macrostep that starts a child FSM and a worker async operation keeps both
 -- entries next to the ones already there. The child's result had no
 -- queue_data, so step 6 appended NULL and wiped the whole list.
@@ -489,12 +510,17 @@ select pgmq.send(queue_name := '88889999-aaaa-bbbb-cccc-dddd00001111', msg := '{
 select fsm_core.archive_event_from_fsm_type_worker_v2(
   '88889999-aaaa-bbbb-cccc-dddd00001111', (select max(msg_id) from pgmq.read('88889999-aaaa-bbbb-cccc-dddd00001111', 0, 10)), NULL, NULL, NULL, NULL, NULL, NULL,
   '"error"'::jsonb, '{"s": 6}'::jsonb, '{}'::jsonb, '{}'::jsonb,
-  '[]'::jsonb, NULL, '{"message": "boom"}'::jsonb);
+  '[]'::jsonb, NULL, '{"message": "boom"}'::jsonb, '{"ignored": true}'::jsonb);
 select results_eq(
   $$ select fsm_instance_status, fsm_instance_error, internal_event_queue
      from fsm_core.fsm_instance where id = '88889999-aaaa-bbbb-cccc-dddd00001111'::uuid $$,
   $$ values ('"error"'::jsonb, '{"message": "boom"}'::jsonb, '[]'::jsonb) $$,
   'status error saves the error passed and clears the internal queue (#520)'
+);
+select results_eq(
+  $$ select fsm_instance_output from fsm_core.fsm_instance where id = '88889999-aaaa-bbbb-cccc-dddd00001111'::uuid $$,
+  $$ values (NULL::jsonb) $$,
+  'an output passed with any status but done is not saved (#781)'
 );
 
 -- ============================================================

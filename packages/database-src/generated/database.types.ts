@@ -536,6 +536,8 @@ export type Database = {
           initial: Json | null;
           invoke: Json | null;
           key: string;
+          output: Json | null;
+          output_name: string | null;
           parent_node: string | null;
           state_id_with_fsm_name_and_fsm_version: string;
           states: Json | null;
@@ -559,6 +561,8 @@ export type Database = {
           initial?: Json | null;
           invoke?: Json | null;
           key: string;
+          output?: Json | null;
+          output_name?: string | null;
           parent_node?: string | null;
           state_id_with_fsm_name_and_fsm_version: string;
           states?: Json | null;
@@ -582,6 +586,8 @@ export type Database = {
           initial?: Json | null;
           invoke?: Json | null;
           key?: string;
+          output?: Json | null;
+          output_name?: string | null;
           parent_node?: string | null;
           state_id_with_fsm_name_and_fsm_version?: string;
           states?: Json | null;
@@ -677,6 +683,7 @@ export type Database = {
         Args: {
           fsm_instance_data_save_fsm_context: Json;
           fsm_instance_data_save_fsm_error?: Json;
+          fsm_instance_data_save_fsm_output?: Json;
           fsm_instance_data_save_fsm_state: Json;
           fsm_instance_data_save_fsm_status: Json;
           fsm_instance_data_save_fsm_xstate_state: Json;

@@ -120,6 +120,8 @@ DECLARE
 	is_done BOOLEAN;
 	is_initial BOOLEAN;
 	completion_exit_actions JSONB := '[]'::jsonb;
+	root_state fsm_core.fsm_states;
+	root_output JSONB;
 BEGIN
 	RAISE NOTICE 'fsm_core.microstep_v2 called with event_name=%, fsm_name=%, fsm_version=%, state_value_node_set=%',
 		event_name, fsm_name_param, fsm_version_param, state_value_node_set;
@@ -182,6 +184,22 @@ BEGIN
 			input_fsm_name := fsm_name_param,
 			input_fsm_version := fsm_version_param
 		)->'actions';
+
+		-- nextSnapshot.output = getMachineOutput(...): the root's output
+		-- (#781), resolved by the worker with the done.state event of the
+		-- root (`doneEvent`, among raised_events) as its event. Only when the
+		-- root has one; XState's output is then undefined.
+		SELECT * INTO root_state FROM fsm_core.fsm_states fs
+		WHERE fs.fsm_name = fsm_name_param
+		  AND fs.fsm_version = fsm_version_param
+		  AND fs.parent_node IS NULL;
+		IF FOUND AND (root_state.output IS NOT NULL OR root_state.output_name IS NOT NULL) THEN
+			root_output := jsonb_build_object('doneEvent', 'xstate.done.state.' || root_state.id)
+				|| CASE WHEN root_state.output IS NOT NULL
+					THEN jsonb_build_object('output', root_state.output) ELSE '{}'::jsonb END
+				|| CASE WHEN root_state.output_name IS NOT NULL
+					THEN jsonb_build_object('outputName', root_state.output_name) ELSE '{}'::jsonb END;
+		END IF;
 	END IF;
 
 	RETURN jsonb_build_object(
@@ -194,7 +212,11 @@ BEGIN
 		'raised_events', entry_result->'raised_events',
 		'done', is_done,
 		'completion_exit_actions', COALESCE(completion_exit_actions, '[]'::jsonb)
-	);
+	)
+	-- The root's output source, only when the machine is done and its root
+	-- has an output (#781).
+	|| CASE WHEN root_output IS NOT NULL
+		THEN jsonb_build_object('root_output', root_output) ELSE '{}'::jsonb END;
 END;
 $$ LANGUAGE plpgsql;
 

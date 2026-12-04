@@ -1,3 +1,4 @@
+// deno-lint-ignore-file ban-types
 /**
  * AUTO-GENERATED — do not edit by hand.
  * Source: packages/database-src/fsm.machine.schema.v3.json
@@ -40,6 +41,14 @@ export type FinalStateNode = BaseStateNode & {
   data?: {
     [k: string]: unknown;
   };
+  /**
+   * The state's output (#781): on a final state, the data of the xstate.done.state.<parent> event it raises; on the root, the machine's output. A static JSON value; a function in the machine becomes outputName instead.
+   */
+  output?: {} | unknown[] | string | number | boolean | null;
+  /**
+   * The name of the output sync operation that computes this state's output from (context, event) (#781), when the machine gives a function.
+   */
+  outputName?: string;
 };
 
 export interface FsmMachineJson {
@@ -58,6 +67,14 @@ export interface FsmMachineJson {
   order?: Order;
   invoke?: InvokeArray;
   version?: string;
+  /**
+   * The state's output (#781): on a final state, the data of the xstate.done.state.<parent> event it raises; on the root, the machine's output. A static JSON value; a function in the machine becomes outputName instead.
+   */
+  output?: {} | unknown[] | string | number | boolean | null;
+  /**
+   * The name of the output sync operation that computes this state's output from (context, event) (#781), when the machine gives a function.
+   */
+  outputName?: string;
 }
 export interface InitialTransitionObject {
   actions: ActionObject[];
