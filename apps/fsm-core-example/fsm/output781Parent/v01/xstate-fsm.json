@@ -1,0 +1,265 @@
+{
+  "id": "output781Parent",
+  "key": "output781Parent",
+  "type": "compound",
+  "initial": {
+    "target": [
+      "#output781Parent.Idle"
+    ],
+    "source": "#output781Parent",
+    "actions": [],
+    "eventType": null
+  },
+  "history": false,
+  "states": {
+    "Idle": {
+      "id": "output781Parent.Idle",
+      "key": "Idle",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#output781Parent.Idle",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {
+        "GO": [
+          {
+            "target": [
+              "#output781Parent.Steps"
+            ],
+            "actions": [],
+            "source": "#output781Parent.Idle",
+            "reenter": false,
+            "eventType": "GO"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#output781Parent.Steps"
+          ],
+          "actions": [],
+          "source": "#output781Parent.Idle",
+          "reenter": false,
+          "eventType": "GO"
+        }
+      ],
+      "entry": [],
+      "exit": [],
+      "order": 1,
+      "invoke": [],
+      "tags": []
+    },
+    "Steps": {
+      "id": "output781Parent.Steps",
+      "key": "Steps",
+      "type": "compound",
+      "initial": {
+        "target": [
+          "#output781Parent.Steps.Working"
+        ],
+        "source": "#output781Parent.Steps",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {
+        "Working": {
+          "id": "output781Parent.Steps.Working",
+          "key": "Working",
+          "type": "atomic",
+          "initial": {
+            "target": [],
+            "source": "#output781Parent.Steps.Working",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {},
+          "on": {
+            "FINISH": [
+              {
+                "target": [
+                  "#output781Parent.Steps.Finished"
+                ],
+                "actions": [],
+                "source": "#output781Parent.Steps.Working",
+                "reenter": false,
+                "eventType": "FINISH"
+              }
+            ]
+          },
+          "transitions": [
+            {
+              "target": [
+                "#output781Parent.Steps.Finished"
+              ],
+              "actions": [],
+              "source": "#output781Parent.Steps.Working",
+              "reenter": false,
+              "eventType": "FINISH"
+            }
+          ],
+          "entry": [],
+          "exit": [],
+          "order": 3,
+          "invoke": [],
+          "tags": []
+        },
+        "Finished": {
+          "id": "output781Parent.Steps.Finished",
+          "key": "Finished",
+          "type": "final",
+          "initial": {
+            "target": [],
+            "source": "#output781Parent.Steps.Finished",
+            "actions": [],
+            "eventType": null
+          },
+          "history": false,
+          "states": {},
+          "on": {},
+          "transitions": [],
+          "entry": [],
+          "exit": [],
+          "order": 4,
+          "output": {
+            "step": "finished"
+          },
+          "invoke": [],
+          "tags": []
+        }
+      },
+      "on": {
+        "xstate.done.state.output781Parent.Steps": [
+          {
+            "target": [
+              "#output781Parent.WithChild"
+            ],
+            "actions": [
+              {
+                "type": "saveStepsOutput"
+              }
+            ],
+            "source": "#output781Parent.Steps",
+            "reenter": false,
+            "eventType": "xstate.done.state.output781Parent.Steps"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#output781Parent.WithChild"
+          ],
+          "actions": [
+            {
+              "type": "saveStepsOutput"
+            }
+          ],
+          "source": "#output781Parent.Steps",
+          "reenter": false,
+          "eventType": "xstate.done.state.output781Parent.Steps"
+        }
+      ],
+      "entry": [],
+      "exit": [],
+      "order": 2,
+      "invoke": [],
+      "tags": []
+    },
+    "WithChild": {
+      "id": "output781Parent.WithChild",
+      "key": "WithChild",
+      "type": "atomic",
+      "initial": {
+        "target": [],
+        "source": "#output781Parent.WithChild",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {
+        "xstate.done.actor.0.output781Parent.WithChild": [
+          {
+            "target": [
+              "#output781Parent.End"
+            ],
+            "actions": [
+              {
+                "type": "saveChildOutput"
+              }
+            ],
+            "source": "#output781Parent.WithChild",
+            "reenter": false,
+            "eventType": "xstate.done.actor.0.output781Parent.WithChild"
+          }
+        ]
+      },
+      "transitions": [
+        {
+          "target": [
+            "#output781Parent.End"
+          ],
+          "actions": [
+            {
+              "type": "saveChildOutput"
+            }
+          ],
+          "source": "#output781Parent.WithChild",
+          "reenter": false,
+          "eventType": "xstate.done.actor.0.output781Parent.WithChild"
+        }
+      ],
+      "entry": [],
+      "exit": [],
+      "order": 5,
+      "invoke": [
+        {
+          "asyncOperationType": "fsm",
+          "asyncOperationVersion": "v01",
+          "src": "output781Child",
+          "type": "xstate.invoke",
+          "id": "0.output781Parent.WithChild"
+        }
+      ],
+      "tags": []
+    },
+    "End": {
+      "id": "output781Parent.End",
+      "key": "End",
+      "type": "final",
+      "initial": {
+        "target": [],
+        "source": "#output781Parent.End",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [],
+      "exit": [],
+      "order": 6,
+      "output": 42,
+      "invoke": [],
+      "tags": []
+    }
+  },
+  "on": {},
+  "transitions": [],
+  "entry": [],
+  "exit": [],
+  "order": -1,
+  "output": {
+    "total": 3
+  },
+  "invoke": [],
+  "tags": []
+}

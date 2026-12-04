@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(37);
 
 select has_function('fsm_core', 'microstep_v2',
   ARRAY['fsm_core.fsm_transitions[]', 'text', 'text[]', 'text', 'text'],
@@ -15,8 +15,8 @@ delete from fsm_core.fsm_transitions where fsm_name = 'msd' and fsm_version = 'v
 delete from fsm_core.fsm_states where fsm_name = 'msd' and fsm_version = 'v1';
 delete from fsm_core.fsm_transitions where fsm_name in ('msi', 'msp', 'msq') and fsm_version = 'v1';
 delete from fsm_core.fsm_states where fsm_name in ('msi', 'msp', 'msq') and fsm_version = 'v1';
-delete from fsm_core.fsm_transitions where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf') and fsm_version = 'v1';
-delete from fsm_core.fsm_states where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf') and fsm_version = 'v1';
+delete from fsm_core.fsm_transitions where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf', 'mout') and fsm_version = 'v1';
+delete from fsm_core.fsm_states where fsm_name in ('mdn', 'mdi', 'mdr', 'mpr', 'mpf', 'mout') and fsm_version = 'v1';
 
 -- Fixture: compound root "r" (initial -> a) with atomic siblings "r.a"/"r.b",
 -- each carrying its own entry/exit actions, plus a transition a -> b; and a
@@ -521,6 +521,59 @@ select results_eq(
   $$ values ('{"raised": ["xstate.done.state.z.p.r1", "xstate.done.state.z.p.r2", "xstate.done.state.z.p"], "done": false,
              "value": {"z": {"p": {"r1": "f1", "r2": "f2"}}}}'::jsonb) $$,
   'one event finishing every region in one microstep raises each region''s done.state, then the parallel state''s once (#759, SPEC-010)'
+);
+
+-- #781: output. Fixture mout: compound root "o" (output {"total": 1}) ->
+-- compound "o.p" (x, final f with output {"k": "v"}, final g with an output
+-- sync operation) and top-level final "o.end" (output 42); o.p's onDone goes
+-- to o.end.
+insert into fsm_core.fsm_states
+  (state_id_with_fsm_name_and_fsm_version, computed_state_id_ltree, computed_state_key_ltree,
+   id, key, parent_node, type, fsm_order, initial, output, output_name, fsm_name, fsm_version)
+values
+  ('mout.v1.o', 'o', 'o', 'o', 'o', NULL, 'compound', 1, '{"target": ["#o.p"], "source": "#o"}'::jsonb, '{"total": 1}'::jsonb, NULL, 'mout', 'v1'),
+  ('mout.v1.o.p', 'o.p', 'o.p', 'o.p', 'p', 'o', 'compound', 2, '{"target": ["#o.p.x"], "source": "#o.p"}'::jsonb, NULL, NULL, 'mout', 'v1'),
+  ('mout.v1.o.p.x', 'o.p.x', 'o.p.x', 'o.p.x', 'x', 'o.p', 'atomic', 3, NULL, NULL, NULL, 'mout', 'v1'),
+  ('mout.v1.o.p.f', 'o.p.f', 'o.p.f', 'o.p.f', 'f', 'o.p', 'final', 4, NULL, '{"k": "v"}'::jsonb, NULL, 'mout', 'v1'),
+  ('mout.v1.o.p.g', 'o.p.g', 'o.p.g', 'o.p.g', 'g', 'o.p', 'final', 5, NULL, NULL, 'computeG', 'mout', 'v1'),
+  ('mout.v1.o.end', 'o.end', 'o.end', 'o.end', 'end', 'o', 'final', 6, NULL, '42'::jsonb, NULL, 'mout', 'v1');
+
+insert into fsm_core.fsm_transitions
+  (source, computed_sanitized_source_ltree, target, computed_sanitized_target_ltree_array,
+   event_type, actions, computed_transition_domain_lca, reenter, fsm_name, fsm_version)
+values
+  ('#o.p.x', 'o.p.x', ARRAY['#o.p.f']::text[], ARRAY['o.p.f'::ltree], 'F', '[]'::jsonb, 'o.p', false, 'mout', 'v1'),
+  ('#o.p.x', 'o.p.x', ARRAY['#o.p.g']::text[], ARRAY['o.p.g'::ltree], 'G', '[]'::jsonb, 'o.p', false, 'mout', 'v1'),
+  ('#o.p', 'o.p', ARRAY['#o.end']::text[], ARRAY['o.end'::ltree], 'xstate.done.state.o.p', '[]'::jsonb, 'o', false, 'mout', 'v1');
+
+select results_eq(
+  $$ select r->'raised_events', r ? 'root_output'
+     from (select fsm_core.microstep_v2(
+       ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'F' and fsm_name = 'mout' and fsm_version = 'v1'),
+       'F', ARRAY['o', 'o.p', 'o.p.x'], 'mout', 'v1') as r) s $$,
+  $$ values ('[{"eventType": "xstate.done.state.o.p", "source": {"state": "o.p.f", "fsmOrder": 4, "output": {"k": "v"}}}]'::jsonb, false) $$,
+  'a final state with a static output tags its done.state event with it, for the worker to resolve (#781)'
+);
+select results_eq(
+  $$ select fsm_core.microstep_v2(
+       ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'G' and fsm_name = 'mout' and fsm_version = 'v1'),
+       'G', ARRAY['o', 'o.p', 'o.p.x'], 'mout', 'v1')->'raised_events' $$,
+  $$ values ('[{"eventType": "xstate.done.state.o.p", "source": {"state": "o.p.g", "fsmOrder": 5, "outputName": "computeG"}}]'::jsonb) $$,
+  'a final state with an output sync operation tags its done.state event with its name (#781)'
+);
+select results_eq(
+  $$ select jsonb_build_object('raised', r->'raised_events', 'done', r->'done', 'root_output', r->'root_output')
+     from (select fsm_core.microstep_v2(
+       ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'xstate.done.state.o.p' and fsm_name = 'mout' and fsm_version = 'v1'),
+       'xstate.done.state.o.p', ARRAY['o', 'o.p', 'o.p.f'], 'mout', 'v1') as r) s $$,
+  $$ values ('{"raised": [{"eventType": "xstate.done.state.o", "source": {"state": "o.end", "fsmOrder": 6, "output": 42}}],
+             "done": true, "root_output": {"doneEvent": "xstate.done.state.o", "output": {"total": 1}}}'::jsonb) $$,
+  'reaching a top-level final state returns the root''s output with the done.state event of the root it is resolved with (#781)'
+);
+select results_eq(
+  $$ select fsm_core.macrostep_v2('F', ARRAY['o', 'o.p', 'o.p.x'], 'mout', 'v1') #> '{microsteps,1,event}' $$,
+  $$ values ('{"eventType": "xstate.done.state.o.p", "eventPayload": {"k": "v"}}'::jsonb) $$,
+  'the SQL macrostep_v2 passes a final state''s static output as its done.state event''s eventPayload (#781)'
 );
 
 -- removeConflictingTransitions: transitions whose exit sets overlap keep one.

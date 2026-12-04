@@ -1,0 +1,46 @@
+{
+  "id": "output781Child",
+  "key": "output781Child",
+  "type": "compound",
+  "initial": {
+    "target": [
+      "#output781Child.Done"
+    ],
+    "source": "#output781Child",
+    "actions": [],
+    "eventType": null
+  },
+  "history": false,
+  "states": {
+    "Done": {
+      "id": "output781Child.Done",
+      "key": "Done",
+      "type": "final",
+      "initial": {
+        "target": [],
+        "source": "#output781Child.Done",
+        "actions": [],
+        "eventType": null
+      },
+      "history": false,
+      "states": {},
+      "on": {},
+      "transitions": [],
+      "entry": [],
+      "exit": [],
+      "order": 1,
+      "invoke": [],
+      "tags": []
+    }
+  },
+  "on": {},
+  "transitions": [],
+  "entry": [],
+  "exit": [],
+  "order": -1,
+  "invoke": [],
+  "tags": [],
+  "output": {
+    "childResult": "ok"
+  }
+}

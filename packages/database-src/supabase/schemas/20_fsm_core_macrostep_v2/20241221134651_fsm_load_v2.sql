@@ -31,7 +31,7 @@ BEGIN
 
     -- 1. Insert root state with all columns
     INSERT INTO fsm_core.fsm_states (
-        state_id_with_fsm_name_and_fsm_version, computed_state_id_ltree, computed_state_key_ltree, id, key, parent_node, type, description, fsm_order, context, states, initial, fsm_on, transitions, entry, exit, invoke, data, history, fsm_version, fsm_name
+        state_id_with_fsm_name_and_fsm_version, computed_state_id_ltree, computed_state_key_ltree, id, key, parent_node, type, description, fsm_order, context, states, initial, fsm_on, transitions, entry, exit, invoke, data, output, output_name, history, fsm_version, fsm_name
     ) VALUES (
         -- TODO: state_id_with_fsm_name_and_fsm_version can be combined with prefix.  root_key OR state_id_ltree
         -- (prefix || '.' || root_key)::ltree,
@@ -53,6 +53,10 @@ BEGIN
         json_input->'exit',
         json_input->'invoke',
         json_input->'data',
+        -- A final state's or the root's output (#781): a static value, or the
+        -- name of the output sync operation that computes it.
+        json_input->'output',
+        json_input->>'outputName',
         json_input->>'history',
         input_fsm_version,
         input_fsm_name

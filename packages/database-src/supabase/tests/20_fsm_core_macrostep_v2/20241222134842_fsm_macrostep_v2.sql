@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(20);
 
 select has_function('fsm_core', 'select_transitions_with_guard_eval_v2', ARRAY['fsm_core.fsm_transitions[]'],
   'select_transitions_with_guard_eval_v2(fsm_transitions[]) exists');
@@ -61,7 +61,7 @@ select results_eq(
   $$ values ('{
        "updated_state_value": {"r": "b"},
        "updated_state_value_node_set": ["r", "r.b"],
-       "done": false, "status": "active", "error": null,
+       "output": null, "done": false, "status": "active", "error": null,
        "microsteps": [{
          "event": {"eventType": "NEXT"},
          "exit_actions": [{"type": "exitA", "fsm_order": 2, "action_type": "exit"}],
@@ -84,7 +84,7 @@ select results_eq(
   $$ select r - 'microsteps' || jsonb_build_object('transitions', r #> '{microsteps,0,transition_actions}')
      from (select fsm_core.macrostep_v2('MISSING', ARRAY['r', 'r.a'], 'ms', 'v1') as r) s $$,
   $$ values ('{"updated_state_value": {"r": "a"}, "updated_state_value_node_set": ["r", "r.a"],
-             "done": false, "status": "active", "error": null, "transitions": null}'::jsonb) $$,
+             "output": null, "done": false, "status": "active", "error": null, "transitions": null}'::jsonb) $$,
   'an event no transition takes is consumed with no change, as in XState and the engine (it raised before #521)'
 );
 select results_eq(
@@ -96,7 +96,7 @@ select results_eq(
   $$ select r - 'microsteps' || jsonb_build_object('entry', jsonb_path_query_array(r, '$.microsteps[*].entry_actions[*].type'))
      from (select fsm_core.fsm_worker_v2('initialTransition_event', '{}'::jsonb, 'ms', 'v1') as r) s $$,
   $$ values ('{"updated_state_value": {"r": "a"}, "updated_state_value_node_set": ["r", "r.a"],
-             "done": false, "status": "active", "error": null, "entry": ["enterR", "enterA"]}'::jsonb) $$,
+             "output": null, "done": false, "status": "active", "error": null, "entry": ["enterR", "enterA"]}'::jsonb) $$,
   'fsm_worker_v2 resolves the current state value and drives the initial transition end to end'
 );
 
@@ -185,7 +185,7 @@ select results_eq(
        'actions', jsonb_path_query_array(r, '$.microsteps[*].transition_actions[*].type'))
      from (select fsm_core.macrostep_v2('FIN', ARRAY['z', 'z.p', 'z.p.r1', 'z.p.r1.s1', 'z.p.r2', 'z.p.r2.s2'], 'mcd', 'v1') as r) s $$,
   $$ values ('{"updated_state_value": {"z": "end"}, "updated_state_value_node_set": ["z", "z.end"],
-             "done": true, "status": "done", "error": null,
+             "output": null, "done": true, "status": "done", "error": null,
              "events": ["FIN", "xstate.done.state.z.p.r1", "xstate.done.state.z.p.r2", "xstate.done.state.z.p"],
              "actions": ["onDoneP"]}'::jsonb) $$,
   'the done.state events a microstep raises are processed in order before the macrostep ends: onDone fires, and a top-level final state ends it done (#521)'
@@ -225,11 +225,19 @@ select results_eq(
   'past 100 internal events in a row the macrostep stops in error with the archive''s infinite-loop message (#521)'
 );
 
+-- #781: the macrostep's output is the root's static output.
+update fsm_core.fsm_states set output = '{"finished": true}'::jsonb where fsm_name = 'mcd' and fsm_version = 'v1' and parent_node is null;
+select results_eq(
+  $$ select fsm_core.macrostep_v2('FIN', ARRAY['z', 'z.p', 'z.p.r1', 'z.p.r1.s1', 'z.p.r2', 'z.p.r2.s2'], 'mcd', 'v1')->'output' $$,
+  $$ values ('{"finished": true}'::jsonb) $$,
+  'a macrostep that ends done returns the root''s static output (#781)'
+);
+
 -- An actor's error that no transition takes stops the machine in error (#520).
 select results_eq(
   $$ select fsm_core.macrostep_v2('xstate.error.actor.job', ARRAY['r', 'r.a'], 'ms', 'v1') $$,
   $$ values ('{"updated_state_value": {"r": "a"}, "updated_state_value_node_set": ["r", "r.a"],
-             "done": false, "status": "error", "error": {"eventType": "xstate.error.actor.job"}, "microsteps": []}'::jsonb) $$,
+             "output": null, "done": false, "status": "error", "error": {"eventType": "xstate.error.actor.job"}, "microsteps": []}'::jsonb) $$,
   'an unhandled xstate.error.actor.* event ends the macrostep in error, with no microstep (#521)'
 );
 

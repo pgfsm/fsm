@@ -191,6 +191,27 @@ says whether events are waiting. An `xstate.error.actor.*` event no transition
 takes sets status `error`, saving the event's payload as the instance's error,
 and the worker stops, as it does on `done`.
 
+## Final-state output (#781)
+
+A final state's `output` is the data of the `xstate.done.state.<parent>` event
+it raises, and the root's `output` is the machine's output, as in XState.
+`microstep_v2` tags a done.state event whose final state has an output with
+`source: { state, fsmOrder, output | outputName }`, and, when the machine is
+done, returns `root_output` (`{ doneEvent, output | outputName }`).
+`macrostepV2` (`RaisedEventOutputs`, `src/output.ts` in `@pgfsm/fsm-engine`)
+resolves each output while running entry actions: after the entry actions of the
+states entered up to that final state, with the context then and the step's
+event (XState resolves each state's actions before entering the next). It
+becomes the event's `eventPayload`, so `onDone` guards and actions read it as
+`event.eventPayload`, and `source` is dropped before the archive queues the
+event. When the machine is done, the root's output is resolved with the root's
+done.state event (XState's `getMachineOutput`) and passed to the archive as
+`fsm_instance_data_save_fsm_output` (fsm_core 1.4.0): saved as
+`fsm_instance_output`, and sent to a parent FSM as its `xstate.done.actor`
+event's data (a child with no output still sends its context). Only static
+outputs so far; an output function (`outputName`) logs an error and gives
+`undefined` until the output sync operation exists.
+
 ## Discarded macrosteps and stopped instances (SPEC-011, #534)
 
 The archive can **discard** a macrostep: it throws away the transition the

@@ -528,6 +528,10 @@ DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
 DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
   text, bigint, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb
 );
+-- fsm_core 1.4.0 adds fsm_instance_data_save_fsm_output (#781).
+DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
+  text, bigint, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb
+);
 CREATE OR REPLACE FUNCTION fsm_core.archive_event_from_fsm_type_worker_v2(
   remove_from_current_fsm_instance_queue_id text,
   remove_current_queue_msg_id bigint,
@@ -543,7 +547,10 @@ CREATE OR REPLACE FUNCTION fsm_core.archive_event_from_fsm_type_worker_v2(
   fsm_instance_data_save_fsm_xstate_state jsonb,
   raised_events jsonb DEFAULT '[]'::jsonb,
   processed_internal_event jsonb DEFAULT NULL,
-  fsm_instance_data_save_fsm_error jsonb DEFAULT NULL
+  fsm_instance_data_save_fsm_error jsonb DEFAULT NULL,
+  -- The machine's output (#781): saved with status done. NULL when the
+  -- machine has none (XState's output is undefined then).
+  fsm_instance_data_save_fsm_output jsonb DEFAULT NULL
 ) RETURNS jsonb AS $$
 DECLARE
     i int;
@@ -965,7 +972,12 @@ BEGIN
         fsm_instance_status = saved_status,
         fsm_instance_state = fsm_instance_data_save_fsm_state,
         fsm_instance_context = fsm_instance_data_save_fsm_context,
-        fsm_instance_xstate_state = fsm_instance_data_save_fsm_xstate_state
+        fsm_instance_xstate_state = fsm_instance_data_save_fsm_xstate_state,
+        -- The machine's output, only once it's done (#781).
+        fsm_instance_output = CASE
+            WHEN final_status = 'done' THEN fsm_instance_data_save_fsm_output
+            ELSE fsm_instance_output
+        END
     WHERE id = instance_row.id;
 
     -- 11. If this instance was invoked by a parent FSM and has finished, tell
@@ -975,8 +987,9 @@ BEGIN
     --     payload is what XState puts on those events: the error on error
     --     (event.error), the one step 10 saved as this instance's error,
     --     which the parent saves as its own if no transition takes the event
-    --     (#520); on done, the context, as fsm.json has no output yet (#532:
-    --     the error event used to carry the context too). The parent row is
+    --     (#520); on done, the child's output (event.output, #781), or its
+    --     context when the child has no output, as before fsm.json had one
+    --     (#532: the error event used to carry the context too). The parent row is
     --     only read, never locked: the event-log insert takes FOR KEY SHARE on
     --     it, which doesn't conflict with the parent's own FOR NO KEY UPDATE.
     IF instance_row.parent_fsm_instance_id IS NOT NULL
@@ -1000,7 +1013,7 @@ BEGIN
             input_event_data                   := CASE
                                                       WHEN final_status = 'error'
                                                       THEN COALESCE(saved_error, fsm_instance_data_save_fsm_error, instance_row.fsm_instance_error)
-                                                      ELSE fsm_instance_data_save_fsm_context
+                                                      ELSE COALESCE(fsm_instance_data_save_fsm_output, fsm_instance_data_save_fsm_context)
                                                   END,
             input_event_delay                  := 0,
             input_event_status                 := 'ACTIVE',

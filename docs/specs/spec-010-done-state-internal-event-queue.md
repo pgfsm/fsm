@@ -209,7 +209,8 @@ Details decided with it:
   keeps "the first runs, with a warning" (#510) until a later spec. _(Since
   done: `microstep_v2` takes every selected transition, #759.)_
 - **Wildcard event descriptors** (`*`, `foo.*`).
-- **A final state's `output` as `done.state` event data.**
+- **A final state's `output` as `done.state` event data.** _(Static outputs
+  since #781's first step, fsm_core 1.4.0.)_
 - **History states.**
 
 ## Consequences & migration

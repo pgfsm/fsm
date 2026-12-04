@@ -8,7 +8,7 @@
  * starts calling SQL that a newer fsm_core adds; fsm_core of a later major
  * version is refused too (a major bump means a breaking SQL change).
  */
-export const FSM_CORE_MIN_VERSION = "1.3.0";
+export const FSM_CORE_MIN_VERSION = "1.4.0";
 
 /** A pg Pool or PoolClient: anything that runs a parameterless query. */
 export interface FsmCoreQueryable {

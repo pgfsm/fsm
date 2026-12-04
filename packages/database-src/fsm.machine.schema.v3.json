@@ -198,6 +198,21 @@
             "data": {
               "type": "object",
               "additionalProperties": true
+            },
+            "output": {
+              "anyOf": [
+                { "type": "object" },
+                { "type": "array" },
+                { "type": "string" },
+                { "type": "number" },
+                { "type": "boolean" },
+                { "type": "null" }
+              ],
+              "description": "The state's output (#781): on a final state, the data of the xstate.done.state.<parent> event it raises; on the root, the machine's output. A static JSON value; a function in the machine becomes outputName instead."
+            },
+            "outputName": {
+              "type": "string",
+              "description": "The name of the output sync operation that computes this state's output from (context, event) (#781), when the machine gives a function."
             }
           }
         }
@@ -416,6 +431,21 @@
     },
     "version": {
       "type": "string"
+    },
+    "output": {
+      "anyOf": [
+        { "type": "object" },
+        { "type": "array" },
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "boolean" },
+        { "type": "null" }
+      ],
+      "description": "The state's output (#781): on a final state, the data of the xstate.done.state.<parent> event it raises; on the root, the machine's output. A static JSON value; a function in the machine becomes outputName instead."
+    },
+    "outputName": {
+      "type": "string",
+      "description": "The name of the output sync operation that computes this state's output from (context, event) (#781), when the machine gives a function."
     }
   },
   "required": ["id", "key", "type", "states"]

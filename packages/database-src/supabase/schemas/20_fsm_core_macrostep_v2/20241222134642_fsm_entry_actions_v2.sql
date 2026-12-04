@@ -880,9 +880,32 @@ BEGIN
             has_ancestor_marker := FOUND;
         END IF;
 
-        -- if (parent?.type === 'compound') internalQueue.push(createDoneStateEvent(parent.id))
+        -- if (parent?.type === 'compound') internalQueue.push(createDoneStateEvent(parent.id,
+        --   stateNodeToEnter.output !== undefined ? resolveOutput(stateNodeToEnter.output, ...) : undefined))
+        -- A final state with an output (#781) tags its event with `source`:
+        -- the state, its fsm_order, and its output (a static value) or
+        -- outputName. The worker resolves it after the entry actions of the
+        -- states entered up to this one (XState resolves each state's actions
+        -- before the next is entered), sets the event's eventPayload to it and
+        -- drops `source`.
         IF has_parent AND parent.type = 'compound' THEN
-            raised_events := raised_events || jsonb_build_array(jsonb_build_object('eventType', 'xstate.done.state.' || parent.id));
+            raised_events := raised_events || jsonb_build_array(
+                jsonb_build_object('eventType', 'xstate.done.state.' || parent.id)
+                || CASE
+                    WHEN state_to_enter.output IS NOT NULL OR state_to_enter.output_name IS NOT NULL THEN
+                        jsonb_build_object('source',
+                            jsonb_build_object(
+                                'state', state_to_enter.computed_state_key_ltree::TEXT,
+                                'fsmOrder', state_to_enter.fsm_order
+                            )
+                            || CASE WHEN state_to_enter.output IS NOT NULL
+                                THEN jsonb_build_object('output', state_to_enter.output) ELSE '{}'::jsonb END
+                            || CASE WHEN state_to_enter.output_name IS NOT NULL
+                                THEN jsonb_build_object('outputName', state_to_enter.output_name) ELSE '{}'::jsonb END
+                        )
+                    ELSE '{}'::jsonb
+                END
+            );
         END IF;
 
         -- while (ancestorMarker?.type === 'parallel' && !completedNodes.has(ancestorMarker)

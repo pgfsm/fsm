@@ -577,6 +577,15 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: deno test --allow-all fsm/spec013Input/v01/spec013-journey-test.ts
 
+      # #781's end-to-end test: a final state's and an invoked child FSM's
+      # static output reach onDone, and machine outputs are saved. Scheduler
+      # and fsmlet only (no actors).
+      - name: Final-state output journey test (#781)
+        working-directory: apps/fsm-core-example
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: deno test --allow-all fsm/output781Parent/v01/output781-journey-test.ts
+
       # SPEC-014's end-to-end test (#620): a throwing sync operation is retried
       # in place, then sets status error. Scheduler and fsmlet only (no actors).
       - name: SPEC-014 journey test

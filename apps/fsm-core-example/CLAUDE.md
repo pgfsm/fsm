@@ -85,6 +85,16 @@ no marker file after the 5s, and the instance in `Abandoned` with no actor
 event. `SPEC012_LANGUAGES` narrows the languages. CI runs it last in the
 "SPEC-011 end-to-end" job, which installs uv, Go and Rust for it.
 
+## Final-state output end-to-end test (#781)
+
+`output781Parent/` and `output781Child/` are #781's test machines, compiled to
+`fsm.json` here (no generated stubs). Static outputs only: `Steps`' final state
+has an output its `onDone` keeps in context, the invoked child FSM's machine
+output reaches the parent's `onDone`, and the parent's own output is saved when
+it ends. `output781Parent/v01/output781-journey-test.ts` runs the scheduler and
+an in-process fsmlet with its two actions registered inline, and skips without
+`DATABASE_URL`. CI runs it after SPEC-013's.
+
 ## SPEC-014 end-to-end test (#620)
 
 `spec014Error/` and `spec014Child/` are SPEC-014's test machines. Each scenario

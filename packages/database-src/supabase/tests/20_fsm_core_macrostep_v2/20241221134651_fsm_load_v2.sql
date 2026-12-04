@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(18);
 
 select has_function('fsm_core', 'load_fsm_state_from_json_v2', ARRAY['jsonb', 'text', 'text', 'text'],
   'load_fsm_state_from_json_v2(jsonb, text, text, text) exists');
@@ -37,6 +37,22 @@ select results_eq(
      where fsm_name = 'testFsm' and fsm_version = 'v9' and computed_state_id_ltree = 'light'::ltree $$,
   $$ values (NULL::text, 'compound'::fsm_core.fsm_state_type) $$,
   'the root state has no parent_node and the correct type'
+);
+
+-- #781: a final state's and the root's output (static, or the output sync
+-- operation's name) are stored with the state.
+delete from fsm_core.fsm_states where fsm_name = 'outFsm' and fsm_version = 'v9';
+select fsm_core.load_fsm_state_from_json_v2(
+  '{"id":"o","key":"o","type":"compound","order":-1,"output":{"total":1},"states":{
+     "a":{"id":"o.a","key":"a","type":"atomic","order":1},
+     "f":{"id":"o.f","key":"f","type":"final","order":2,"output":42},
+     "g":{"id":"o.g","key":"g","type":"final","order":3,"outputName":"computeG"}
+   }}'::jsonb, NULL, 'outFsm', 'v9');
+select results_eq(
+  $$ select key, output, output_name from fsm_core.fsm_states
+     where fsm_name = 'outFsm' and fsm_version = 'v9' order by fsm_order $$,
+  $$ values ('o'::text, '{"total": 1}'::jsonb, NULL::text), ('a', NULL, NULL), ('f', '42'::jsonb, NULL), ('g', NULL, 'computeG') $$,
+  'a final state''s and the root''s output and outputName are stored in fsm_states (#781)'
 );
 select results_eq(
   $$ select parent_node, type, computed_state_key_ltree from fsm_core.fsm_states
