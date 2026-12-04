@@ -1,7 +1,12 @@
 import type { Database, Json } from "@pgfsm/db/database.types";
 
-/** The four kinds of sync operation an fsm.json can name. */
-export type SyncOperationType = "action" | "guard" | "delay" | "input";
+/** The five kinds of sync operation an fsm.json can name. */
+export type SyncOperationType =
+  | "action"
+  | "guard"
+  | "delay"
+  | "input"
+  | "output";
 
 /** A sync operation's identity without its implementation. */
 export type SyncOperationIdentity = {
@@ -28,7 +33,7 @@ export type SyncOperationCall = {
   context: Json;
   /** The event being processed. */
   event: Json;
-  /** The guard's or action's params from fsm.json; `{}` for delays and inputs. */
+  /** The guard's or action's params from fsm.json; `{}` for delays, inputs and outputs. */
   params: Json;
   /**
    * The pgmq message being processed. Only for in-process handlers, whose
@@ -46,12 +51,13 @@ export type SyncOperations = {
   /**
    * Whether the operation is implemented. A missing action is skipped, a
    * missing guard is false, a missing delay sends now and a missing input
-   * mapper gives null, as before (SPEC-006 refuses the last three at startup).
+   * mapper gives null and a missing output function gives no output (SPEC-006
+   * refuses the last four at startup).
    */
   has(type: SyncOperationType, name: string): boolean;
   /**
    * Runs it and returns its result: an action's new context (undefined keeps
-   * it), a guard's truthiness, a delay's milliseconds, an input. A throw fails
+   * it), a guard's truthiness, a delay's milliseconds, an input, an output (#781). A throw fails
    * the step (SPEC-014).
    */
   call(call: SyncOperationCall): Promise<unknown>;

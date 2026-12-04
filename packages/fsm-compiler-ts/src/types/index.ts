@@ -125,14 +125,16 @@ export type OperationLang = Exclude<
 
 /**
  * The kind of operation logic being scaffolded. `inputs` (SPEC-013) are
- * invoke input functions: sync operations, so TypeScript only.
+ * invoke input functions and `outputs` (#781) final-state and machine output
+ * functions: sync operations, like actions, guards and delays.
  */
 export type OperationKind =
   | "actions"
   | "guards"
   | "delays"
   | "actors"
-  | "inputs";
+  | "inputs"
+  | "outputs";
 
 /** One actor file written by `writeActorFile` (`operation-logic-scaffold.ts`), recorded for the manifest/barrel. */
 export type WrittenActor = {
@@ -179,7 +181,12 @@ export type RegisteredActor = WrittenActor & {
  * (whose plural values name the on-disk directories: `actions`/`guards`/
  * `delays`/`actors`).
  */
-export type SyncOperationType = "action" | "guard" | "delay" | "input";
+export type SyncOperationType =
+  | "action"
+  | "guard"
+  | "delay"
+  | "input"
+  | "output";
 
 /**
  * One entry {@linkcode writeSyncOperationRegistry} (`operation-logic-scaffold.ts`)

@@ -19,6 +19,7 @@ export const OperationType = /*@__PURE__*/ proto3.makeEnum(
     {no: 2, name: "OPERATION_TYPE_GUARD", localName: "GUARD"},
     {no: 3, name: "OPERATION_TYPE_DELAY", localName: "DELAY"},
     {no: 4, name: "OPERATION_TYPE_INPUT", localName: "INPUT"},
+    {no: 5, name: "OPERATION_TYPE_OUTPUT", localName: "OUTPUT"},
   ],
 );
 

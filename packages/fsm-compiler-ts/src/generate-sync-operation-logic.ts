@@ -2,7 +2,7 @@ import { getLogger } from "@logtape/logtape";
 import { fsmJsonDigest } from "@pgfsm/db";
 import type { Json } from "@pgfsm/db/database.types";
 import { writeOwnedFile } from "./write-policy.ts";
-import { readInputMappers } from "./generate-fsm-json.ts";
+import { readInputMappers, readOutputMappers } from "./generate-fsm-json.ts";
 import { extractFsmPluginRefs, RAISE_CANCEL } from "./util.ts";
 import {
   assertPythonSyncOperationNames,
@@ -46,8 +46,11 @@ export function syncOperationNames(fsmData: FsmMachineJson): {
   guards: string[];
   delays: string[];
   inputs: string[];
+  outputs: string[];
 } {
-  const { actions, guards, delays, inputs } = extractFsmPluginRefs(fsmData);
+  const { actions, guards, delays, inputs, outputs } = extractFsmPluginRefs(
+    fsmData,
+  );
   return {
     // xstate.raise / xstate.cancel are built-ins, not user code.
     actions: actions.filter((a) => !RAISE_CANCEL.has(a)),
@@ -57,6 +60,7 @@ export function syncOperationNames(fsmData: FsmMachineJson): {
     // resolveRaiseDelay), so it gets no stub or registration (#739).
     delays: delays.filter((d) => !LITERAL_DELAY_KEY.test(d)),
     inputs,
+    outputs,
   };
 }
 
@@ -187,10 +191,13 @@ async function scaffoldSyncLogicForVersion(
   fsmData: FsmMachineJson,
   lang: OperationLang,
   tsFiles: string[],
-  /** The folder holding this fsm.json, where its input-mappers.json is (SPEC-013). */
+  /**
+   * The folder holding this fsm.json, where its input-mappers.json (SPEC-013)
+   * and output-mappers.json (#781) are.
+   */
   fsmJsonDirAbsPath?: string,
 ): Promise<void> {
-  const { actions: filteredActions, guards, delays, inputs } =
+  const { actions: filteredActions, guards, delays, inputs, outputs } =
     syncOperationNames(fsmData);
   const absSyncWorkerRootPath = `${writeRootAbsPath}/${SYNC_WORKER_DIR_NAME}`;
   const fsmVersionSubPath = `${fsmName}/${fsmVersion}`;
@@ -199,6 +206,7 @@ async function scaffoldSyncLogicForVersion(
     ["guards", guards],
     ["delays", delays],
     ["inputs", inputs],
+    ["outputs", outputs],
   ] as const;
 
   if (lang === "python") {
@@ -206,12 +214,18 @@ async function scaffoldSyncLogicForVersion(
       assertPythonSyncOperationNames(kind, [...names]);
     }
   }
-  // Input stubs (SPEC-013) are pre-filled from machine.ts's input function
-  // (TypeScript) or carry it as a comment (other languages), read from the
-  // compile-time input-mappers.json next to fsm.json.
-  const mapperSources = inputs.length > 0 && fsmJsonDirAbsPath
-    ? await readInputMappers(fsmJsonDirAbsPath)
-    : {};
+  // Input (SPEC-013) and output (#781) stubs are pre-filled from machine.ts's
+  // function (TypeScript) or carry it as a comment (other languages), read
+  // from the compile-time input-mappers.json / output-mappers.json next to
+  // fsm.json.
+  const mapperSources = {
+    inputs: inputs.length > 0 && fsmJsonDirAbsPath
+      ? await readInputMappers(fsmJsonDirAbsPath)
+      : {},
+    outputs: outputs.length > 0 && fsmJsonDirAbsPath
+      ? await readOutputMappers(fsmJsonDirAbsPath)
+      : {},
+  };
   for (const [kind, names] of kinds) {
     await writeOperationModule(
       absSyncWorkerRootPath,
@@ -219,18 +233,20 @@ async function scaffoldSyncLogicForVersion(
       kind,
       [...names],
       fsmVersionSubPath,
-      kind === "inputs" ? mapperSources : {},
+      kind === "inputs" || kind === "outputs" ? mapperSources[kind] : {},
     );
   }
   if (lang === "typescript") {
     // A pre-filled stub carries the function's source as the loader printed
     // it, so it goes through deno fmt with the rest of the run's files (a
     // kept stub is skipped there).
-    for (const name of new Set(inputs)) {
-      const base = operationFileBaseName(name);
-      tsFiles.push(
-        `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}/inputs/${base}/${base}.ts`,
-      );
+    for (const kind of ["inputs", "outputs"] as const) {
+      for (const name of new Set(kind === "inputs" ? inputs : outputs)) {
+        const base = operationFileBaseName(name);
+        tsFiles.push(
+          `${absSyncWorkerRootPath}/${lang}/${fsmVersionSubPath}/${kind}/${base}/${base}.ts`,
+        );
+      }
     }
   }
   const absVersionLangOutputPath =
@@ -258,6 +274,7 @@ async function scaffoldSyncLogicForVersion(
     delays,
     await fsmJsonDigest(fsmData as unknown as Json),
     inputs,
+    outputs,
   );
   if (lang === "typescript") tsFiles.push(registryFile);
   logger.info("Wrote sync operation registry {file}", { file: registryFile });

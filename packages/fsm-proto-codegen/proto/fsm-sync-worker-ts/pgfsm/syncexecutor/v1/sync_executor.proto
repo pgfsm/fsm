@@ -53,6 +53,9 @@ enum OperationType {
   // Returns the input of an invoked actor or child FSM (SPEC-013). No value
   // is null.
   OPERATION_TYPE_INPUT = 4;
+  // Returns a final state's or the machine's output (#781). No value is no
+  // output.
+  OPERATION_TYPE_OUTPUT = 5;
 }
 
 // One sync operation an executor implements for an FSM version.

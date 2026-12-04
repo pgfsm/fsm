@@ -1,0 +1,4 @@
+{
+  "root": "({ context, event })=>({\n      made: context.made,\n      ended: event?.eventPayload ?? null\n    })",
+  "Producing_Made": "({ context, event })=>({\n              n: context.n,\n              k: event?.eventPayload?.k ?? null\n            })"
+}

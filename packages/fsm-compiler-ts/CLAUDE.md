@@ -776,6 +776,25 @@ Gotcha for tests: Deno caches an imported `machine.ts` by URL, so recompiling a
 changed `machine.ts` at the same path in one process returns the old module. Use
 a fresh folder.
 
+## Final-state and machine output (#781)
+
+`compileMachineFile`'s step 7, `addOutputs` (`generate-fsm-json.ts`), reads
+`output` from the raw config of the root and of every `type: "final"` state
+(XState ignores it anywhere else), as `addInvokeInputs` reads `input`:
+
+- a value becomes `output` (strict JSON check, `undefined` properties dropped);
+- a function becomes `outputName`: the final state's `id`, else its state path
+  joined with `_`; the root's is `root`. Collisions (ignoring case) throw. Its
+  `toString()` goes into `output-mappers.json` next to fsm.json (deleted when
+  there are none), the pre-fill for its stub.
+
+`generate-sync-logic` adds an `outputs` kind (`outputs.eta` in every language),
+registered as `syncOperationType: "output"`; `extractFsmPluginRefs` collects
+`outputName`s from final states and the root. TypeScript stubs are pre-filled
+from `output-mappers.json` like input stubs; other languages carry the source as
+a comment. The generated TS registry's type union includes `"output"`, which
+`@pgfsm/sync-worker` 0.8 and `@pgfsm/sync-worker-sdk` 0.1 accept.
+
 ## One sync language per FSM version; executor registries and entry points (SPEC-018, #739)
 
 Supersedes the "TypeScript only" notes in the sections above (#338, #342,

@@ -274,7 +274,7 @@ type SyncOperationGroup = {
 
 type SyncOperationModuleKind = Extract<
   OperationKind,
-  "actions" | "guards" | "delays" | "inputs"
+  "actions" | "guards" | "delays" | "inputs" | "outputs"
 >;
 
 function syncOperationImports(
@@ -322,7 +322,7 @@ export function assertPythonSyncOperationNames(
  * Writes one version's registry — `sync-operation-registry.generated.ts` or
  * `sync_operation_registry_generated.py` — the sync-logic counterpart of
  * {@linkcode writeActorsRegistry}: it imports that version's action, guard,
- * delay and input stubs (written under
+ * delay, input and output stubs (written under
  * `<absSyncWorkerLangFolderPath>/<kind>/<name>/<name>.<ext>` by
  * {@linkcode writeOperationModule}) into one `SYNC_OPERATION_REGISTRATIONS`
  * list, as a sibling of the kind folders.
@@ -344,6 +344,8 @@ export async function writeSyncOperationRegistry(
   fsmJsonSha256: string,
   /** Input stubs (SPEC-013), registered as sync-operation type `input`. */
   inputs: string[] = [],
+  /** Output stubs (#781), registered as sync-operation type `output`. */
+  outputs: string[] = [],
 ): Promise<string> {
   const kinds: {
     kind: SyncOperationType;
@@ -372,6 +374,11 @@ export async function writeSyncOperationRegistry(
       kind: "input",
       moduleKind: "inputs",
       entries: inputs.map((name) => ({ name, importName: name })),
+    },
+    {
+      kind: "output",
+      moduleKind: "outputs",
+      entries: outputs.map((name) => ({ name, importName: name })),
     },
   ];
   const groups: SyncOperationGroup[] = kinds.map(

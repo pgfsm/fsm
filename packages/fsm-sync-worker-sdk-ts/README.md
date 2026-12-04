@@ -1,8 +1,9 @@
 # @pgfsm/sync-worker-sdk
 
-Runs a pgfsm project's TypeScript sync operations (actions, guards, delays and
-invoke input mappers) in their own process, for an fsmlet started as
-[`@pgfsm/sync-worker-gateway`](../fsm-sync-worker-gateway-ts) (SPEC-018).
+Runs a pgfsm project's TypeScript sync operations (actions, guards, delays,
+invoke input mappers and output functions) in their own process, for an fsmlet
+started as [`@pgfsm/sync-worker-gateway`](../fsm-sync-worker-gateway-ts)
+(SPEC-018).
 
 The executor dials the gateway's Unix socket, registers the FSM versions of a
 compiler-generated registry, and answers each call the gateway sends. It holds
@@ -46,12 +47,13 @@ Every operation type is called with the same arguments:
 // meta: { fsmName, fsmVersion, instanceId, operationType, operationName, attempt }
 ```
 
-| Type     | Return                                          |
-| -------- | ----------------------------------------------- |
-| `action` | the new context, or `undefined` to keep it      |
-| `guard`  | a boolean                                       |
-| `delay`  | milliseconds, or `undefined` for no delay       |
-| `input`  | the invoked actor's or child FSM's input (JSON) |
+| Type     | Return                                                                  |
+| -------- | ----------------------------------------------------------------------- |
+| `action` | the new context, or `undefined` to keep it                              |
+| `guard`  | a boolean                                                               |
+| `delay`  | milliseconds, or `undefined` for no delay                               |
+| `input`  | the invoked actor's or child FSM's input (JSON)                         |
+| `output` | a final state's or the machine's output (JSON), or `undefined` for none |
 
 Values must be JSON. A throw fails the step and is retried under SPEC-014;
 `meta.attempt` is the attempt number, from 1. A handler that runs past the

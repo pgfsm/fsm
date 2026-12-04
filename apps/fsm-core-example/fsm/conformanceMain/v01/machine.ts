@@ -21,10 +21,22 @@ import { createMachine } from "xstate";
 // SLOW      an action that takes 600 ms: within the executors' deadline, and
 //           long enough to kill the executor mid-macrostep.
 // TOO_SLOW  an action that outlasts the executors' deadline (executors only).
+// OUTPUT    final-state and machine output functions (#781): MAKE reaches
+//           Producing's final Made, whose output function builds a value from
+//           context and the event; keepOutput, in onDone, keeps it as
+//           context.made. END reaches the top-level final Ended (a static
+//           output), and the machine's output function reads it from the
+//           done event.
 export const machine = createMachine({
   id: "conformanceMain",
   initial: "Idle",
-  context: { log: [], n: 1 },
+  context: { log: [], n: 1, made: null },
+  // The machine's output (#781), resolved with the done.state event that
+  // carries Ended's output.
+  output: ({ context, event }: {
+    context: { made: unknown };
+    event: { eventPayload?: unknown };
+  }) => ({ made: context.made, ended: event?.eventPayload ?? null }),
   states: {
     Idle: {
       exit: [{ type: "logStep", params: { tag: "exit:Idle" } }],
@@ -43,6 +55,7 @@ export const machine = createMachine({
         BREAK: { target: "Broken", guard: "alwaysThrows" },
         SLOW: { target: "AfterSlow", actions: [{ type: "slowAction" }] },
         TOO_SLOW: { target: "AfterSlow", actions: [{ type: "tooSlowAction" }] },
+        OUTPUT: "Producing",
       },
     },
     Ordered: {
@@ -123,6 +136,22 @@ export const machine = createMachine({
       },
     },
     ChildDone: {},
+    Producing: {
+      initial: "Making",
+      states: {
+        Making: { on: { MAKE: "Made" } },
+        Made: {
+          type: "final",
+          output: ({ context, event }: {
+            context: { n: number };
+            event: { eventPayload?: { k?: string } };
+          }) => ({ n: context.n, k: event?.eventPayload?.k ?? null }),
+        },
+      },
+      onDone: { target: "Produced", actions: [{ type: "keepOutput" }] },
+    },
+    Produced: { on: { END: "Ended" } },
+    Ended: { type: "final", output: { ended: true } },
     Broken: {},
     AfterSlow: {
       entry: [{ type: "logStep", params: { tag: "entry:AfterSlow" } }],

@@ -78,9 +78,12 @@ export function extractFsmPluginRefs(fsmData: FsmMachineJson): {
   actors: ActorReference[];
   /** Invoke input functions' names (`inputName`, SPEC-013). */
   inputs: string[];
+  /** Final-state and machine output functions' names (`outputName`, #781). */
+  outputs: string[];
 } {
   const actionsSet = new Set<string>();
   const inputsSet = new Set<string>();
+  const outputsSet = new Set<string>();
   const guardsSet = new Set<string>();
   const delaysSet = new Set<string>();
   const actorsArr: ActorReference[] = [];
@@ -95,6 +98,9 @@ export function extractFsmPluginRefs(fsmData: FsmMachineJson): {
   }
 
   function visitState(state: FsmStateOrMachine) {
+    if ("outputName" in state && typeof state.outputName === "string") {
+      outputsSet.add(state.outputName);
+    }
     if ("entry" in state && Array.isArray(state.entry)) {
       state.entry.forEach(collectActionName);
     }
@@ -151,6 +157,7 @@ export function extractFsmPluginRefs(fsmData: FsmMachineJson): {
     delays: Array.from(delaysSet).filter(Boolean),
     actors: actorsArr,
     inputs: Array.from(inputsSet).filter(Boolean),
+    outputs: Array.from(outputsSet).filter(Boolean),
   };
 }
 

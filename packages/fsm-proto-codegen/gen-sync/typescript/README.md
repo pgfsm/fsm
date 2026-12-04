@@ -4,8 +4,8 @@ Generated [protobuf-es](https://github.com/bufbuild/protobuf-es) messages +
 [Connect](https://connectrpc.com) service descriptors for
 [pgfsm](https://github.com/pgfsm/fsm)'s the Sync Executor contract
 (`pgfsm.syncexecutor.v1`): the stream between the fsmlet engine and the
-per-language executors that run an FSM's actions, guards, delays and input
-mappers
+per-language executors that run an FSM's actions, guards, delays, input mappers
+and output functions
 ([SPEC-018](https://github.com/pgfsm/fsm/blob/main/docs/specs/spec-018-sync-operation-executors.md)).
 ESM only; types ship alongside as `.d.ts`.
 

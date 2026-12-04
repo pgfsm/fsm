@@ -37,6 +37,9 @@ const (
 	// Returns the input of an invoked actor or child FSM (SPEC-013). No value
 	// is null.
 	OperationType_OPERATION_TYPE_INPUT OperationType = 4
+	// Returns a final state's or the machine's output (#781). No value is no
+	// output.
+	OperationType_OPERATION_TYPE_OUTPUT OperationType = 5
 )
 
 // Enum value maps for OperationType.
@@ -47,6 +50,7 @@ var (
 		2: "OPERATION_TYPE_GUARD",
 		3: "OPERATION_TYPE_DELAY",
 		4: "OPERATION_TYPE_INPUT",
+		5: "OPERATION_TYPE_OUTPUT",
 	}
 	OperationType_value = map[string]int32{
 		"OPERATION_TYPE_UNSPECIFIED": 0,
@@ -54,6 +58,7 @@ var (
 		"OPERATION_TYPE_GUARD":       2,
 		"OPERATION_TYPE_DELAY":       3,
 		"OPERATION_TYPE_INPUT":       4,
+		"OPERATION_TYPE_OUTPUT":      5,
 	}
 )
 
@@ -1347,13 +1352,14 @@ const file_pgfsm_syncexecutor_v1_sync_executor_proto_rawDesc = "" +
 	"\fregister_ack\x18\x01 \x01(\v2\".pgfsm.syncexecutor.v1.RegisterAckH\x00R\vregisterAck\x121\n" +
 	"\x04call\x18\x02 \x01(\v2\x1b.pgfsm.syncexecutor.v1.CallH\x00R\x04call\x12=\n" +
 	"\bshutdown\x18\x03 \x01(\v2\x1f.pgfsm.syncexecutor.v1.ShutdownH\x00R\bshutdownB\t\n" +
-	"\apayload*\x98\x01\n" +
+	"\apayload*\xb3\x01\n" +
 	"\rOperationType\x12\x1e\n" +
 	"\x1aOPERATION_TYPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_TYPE_ACTION\x10\x01\x12\x18\n" +
 	"\x14OPERATION_TYPE_GUARD\x10\x02\x12\x18\n" +
 	"\x14OPERATION_TYPE_DELAY\x10\x03\x12\x18\n" +
-	"\x14OPERATION_TYPE_INPUT\x10\x04*\x9e\x03\n" +
+	"\x14OPERATION_TYPE_INPUT\x10\x04\x12\x19\n" +
+	"\x15OPERATION_TYPE_OUTPUT\x10\x05*\x9e\x03\n" +
 	"\x17RegistrationProblemKind\x12)\n" +
 	"%REGISTRATION_PROBLEM_KIND_UNSPECIFIED\x10\x00\x12%\n" +
 	"!REGISTRATION_PROBLEM_KIND_MISSING\x10\x01\x12'\n" +

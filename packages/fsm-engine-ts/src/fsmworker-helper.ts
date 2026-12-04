@@ -24,7 +24,7 @@ import {
   resolveMachineOutput,
 } from "./output.ts";
 import { delayedEventType, resolveRaiseDelay } from "./delays.ts";
-import { invokeWithInput } from "./invoke-input.ts";
+import { invokeWithInput, isJsonValue } from "./invoke-input.ts";
 import { callSyncOperation } from "./sync-operation-error.ts";
 
 import { microstep, selectAllTransitions } from "@pgfsm/db";
@@ -330,17 +330,44 @@ export async function macrostepV2(
   // the states entered up to that final state, with the context then and the
   // event of this step.
   const raisedOutputs = new RaisedEventOutputs(microstepResult.raised_events);
-  const resolveOutput: OutputResolver = (source) => {
-    if ("output" in source) return Promise.resolve(source.output);
-    if (source.outputName !== undefined) {
-      // An output function (outputName) needs the output sync operation,
-      // which this engine doesn't run yet (#781, the second step).
+  // A static output is used as is. An output function (`outputName`) is the
+  // output sync operation of that name, called with the context at that point
+  // and the event XState resolves it with. A missing one (SPEC-006 refuses it
+  // at startup) or one that returns something that isn't JSON gives no
+  // output, and says so; one that throws fails the step (SPEC-014).
+  const resolveOutput: OutputResolver = async (source, event) => {
+    if ("output" in source) return source.output;
+    const name = source.outputName;
+    if (name === undefined) return undefined;
+    if (!operations.has("output", name)) {
       logger.error(
-        "Output {outputName} is an output function, which isn't supported yet; the output is undefined",
-        { outputName: source.outputName },
+        "Output function {outputName} isn't implemented: the output is undefined",
+        { outputName: name },
       );
+      return undefined;
     }
-    return Promise.resolve(undefined);
+    const value = await callSyncOperation(
+      "output",
+      name,
+      () =>
+        operations.call({
+          ...step,
+          event,
+          type: "output",
+          name,
+          context: current_context,
+          params: {},
+        }),
+    );
+    if (value === undefined) return undefined;
+    if (!isJsonValue(value)) {
+      logger.error(
+        "Output function {outputName} returned a value that isn't JSON: the output is undefined",
+        { outputName: name },
+      );
+      return undefined;
+    }
+    return JSON.parse(JSON.stringify(value)) as Json;
   };
   for (const action of entry_actions) {
     await raisedOutputs.resolveBefore(

@@ -64,6 +64,8 @@ what's written).
 - `input-mappers.json` — only when an invoke's `input` is a function (see
   below): those functions' source, read once to pre-fill their input stubs.
   Compile-time only; never loaded into the database.
+- `output-mappers.json` — the same for output functions (#781): only when a
+  final state's or the machine's `output` is a function.
 
 **Invoke input** (SPEC-013). XState's `invoke.input` is either a value or a
 function of the instance:
@@ -79,6 +81,13 @@ function of the instance:
   `CheckingEquiGavin_CheckingForExistingReport_checkReportsTable`, with `_2` for
   the same `src` invoked again in one state). Renaming or moving that state
   renames the stub; give the invoke an `id` to avoid that.
+
+**Final-state and machine output** (#781). A final state's or the root's
+`output` is written as `"output"` when it's a value (it must be JSON), and as
+`"outputName"` with an output stub when it's a function. The name is the final
+state's `id`, or else its state path joined with `_` (`Steps_Finished`); the
+root's is `root`. In this runtime, `onDone` reads a final state's output as
+`event.eventPayload`.
 
 A machine's static `context` object is written to `fsm.json` too (its
 `undefined` properties dropped), and becomes every new instance's starting

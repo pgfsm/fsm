@@ -105,6 +105,7 @@ const OPERATION_TYPES: Record<SyncOperationType, number> = {
   guard: Number(OperationType.GUARD),
   delay: Number(OperationType.DELAY),
   input: Number(OperationType.INPUT),
+  output: Number(OperationType.OUTPUT),
 };
 
 function operationTypeName(type: number): SyncOperationType | undefined {

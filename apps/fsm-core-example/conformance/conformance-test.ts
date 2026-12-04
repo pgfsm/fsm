@@ -135,6 +135,18 @@ const SCENARIOS: Scenario[] = [
     done: stateHas("ChildDone"),
   },
   {
+    // Final-state and machine output functions (#781): Made's output reaches
+    // Producing's onDone, and the machine's output, from the done event
+    // carrying Ended's static output, is saved when the instance is done.
+    name: "output",
+    events: [
+      { type: "OUTPUT" },
+      { type: "MAKE", payload: { k: "m-1" } },
+      { type: "END" },
+    ],
+    done: (row) => row.status === "done",
+  },
+  {
     // A guard that always throws: status error after 3 attempts (SPEC-014).
     name: "handler-error",
     events: [{ type: "BREAK" }],

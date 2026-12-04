@@ -102,6 +102,36 @@ parent notification if a parent queue is present.
 }
 ```
 
+#### Output (#781)
+
+A final state, and the machine itself (the root), can have an output, in one of
+two mutually exclusive fields:
+
+```json
+{ "type": "final", "output": { "step": "finished" } }
+{ "type": "final", "outputName": "Steps_Finished" }
+```
+
+| Field        | From `machine.ts`                             | At runtime                                                                                                                        |
+| ------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `output`     | a static `output` value (any JSON)            | used unchanged                                                                                                                    |
+| `outputName` | an `output` function (`({ context, event })`) | the sync worker calls the output stub of that name (sync operation type `output`) with the instance's context and the event below |
+
+A final state's output is the data of the `xstate.done.state.<parent>` event it
+raises: the parent's `onDone` reads it as `event.eventPayload`. It's computed
+after the entry actions of the states entered up to that final state, with the
+event being processed. The root's output is the machine's output: computed when
+the instance reaches a top-level final state, with that state's
+`xstate.done.state.<machine id>` event (its `eventPayload` is the top-level
+final state's output), and saved as the instance's output. An invoked child FSM
+sends its output to its parent as the `xstate.done.actor` event's data (a child
+with no output sends its context). An output stub that's missing or returns
+something that isn't JSON is logged, and there's no output; one that throws
+fails the step (SPEC-014).
+
+`outputName` is the final state's `id`, or else its state path joined with `_`
+(`Steps_Finished`); the root's is `root`.
+
 ## Transitions
 
 ```json

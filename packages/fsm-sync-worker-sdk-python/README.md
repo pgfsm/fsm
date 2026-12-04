@@ -1,7 +1,8 @@
 # pgfsm-sync-worker-sdk
 
-Runs a pgfsm project's Python sync operations (actions, guards, delays and
-invoke input mappers) in their own process, for an fsmlet started as
+Runs a pgfsm project's Python sync operations (actions, guards, delays, invoke
+input mappers and output functions) in their own process, for an fsmlet started
+as
 [`@pgfsm/sync-worker-gateway`](https://github.com/pgfsm/fsm/tree/main/packages/fsm-sync-worker-gateway-ts)
 (SPEC-018).
 
@@ -58,12 +59,13 @@ def is_good(context, event, params, meta): ...
 #                         operation_type, operation_name, attempt)
 ```
 
-| Type     | Return                                          |
-| -------- | ----------------------------------------------- |
-| `action` | the new context, or `None` to keep it           |
-| `guard`  | a bool                                          |
-| `delay`  | milliseconds, or `None` for no delay            |
-| `input`  | the invoked actor's or child FSM's input (JSON) |
+| Type     | Return                                                             |
+| -------- | ------------------------------------------------------------------ |
+| `action` | the new context, or `None` to keep it                              |
+| `guard`  | a bool                                                             |
+| `delay`  | milliseconds, or `None` for no delay                               |
+| `input`  | the invoked actor's or child FSM's input (JSON)                    |
+| `output` | a final state's or the machine's output (JSON), or `None` for none |
 
 Values must be JSON. A raise fails the step and is retried under SPEC-014;
 `meta.attempt` is the attempt number, from 1. The gateway saves the exception's

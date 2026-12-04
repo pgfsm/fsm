@@ -698,7 +698,7 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
         "export type SyncOperationRegistration = {\n" +
         "  fsmName: string;\n" +
         "  fsmVersion: string;\n" +
-        '  syncOperationType: "action" | "guard" | "delay" | "input";\n' +
+        '  syncOperationType: "action" | "guard" | "delay" | "input" | "output";\n' +
         "  syncOperationName: string;\n" +
         "  syncOperationLanguage: string;\n" +
         "  // Called (context, event, params, meta), in a sync executor and in\n" +
@@ -717,7 +717,7 @@ Deno.test("writeSyncOperationRegistry - combines actions/guards/delays into one 
         "  readonly fsmName: string;\n" +
         "  readonly fsmVersion: string;\n" +
         "  readonly instanceId: string;\n" +
-        '  readonly operationType: "action" | "guard" | "delay" | "input";\n' +
+        '  readonly operationType: "action" | "guard" | "delay" | "input" | "output";\n' +
         "  readonly operationName: string;\n" +
         "  /** The SPEC-014 attempt of the step this call belongs to, from 1. */\n" +
         "  readonly attempt: number;\n" +

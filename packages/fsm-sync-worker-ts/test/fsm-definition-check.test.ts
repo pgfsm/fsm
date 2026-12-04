@@ -127,6 +127,23 @@ Deno.test("syncOperationsNamedIn: guards, named delays and inputNames, once each
   assertEquals(syncOperationsNamedIn({ id: "empty", states: {} }), []);
 });
 
+Deno.test("syncOperationsNamedIn: a final state's and the root's outputName (#781)", () => {
+  assertEquals(
+    syncOperationsNamedIn({
+      id: "o",
+      outputName: "root",
+      states: {
+        p: { states: { f: { type: "final", outputName: "p_f" } } },
+        end: { type: "final", output: 1 },
+      },
+    }),
+    [
+      { type: "output", name: "p_f" },
+      { type: "output", name: "root" },
+    ],
+  );
+});
+
 Deno.test("classifyFsmDefinitions: unimplemented lists what has no registration for that version (#621)", async () => {
   const all = [
     implementation("full", "guard", "isReady"),

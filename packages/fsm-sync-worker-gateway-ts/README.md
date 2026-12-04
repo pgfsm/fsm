@@ -2,10 +2,10 @@
 
 The executor-mode fsmlet for pgfsm (SPEC-018). It drives FSM instances like
 `@pgfsm/sync-worker`, but runs no sync operation itself: each FSM version's
-actions, guards, delays and input mappers run in a sync executor for its
-language (`@pgfsm/sync-worker-sdk` for TypeScript, `pgfsm-sync-worker-sdk` for
-Python), which dials the gateway's Unix socket and registers the FSM versions it
-serves.
+actions, guards, delays, input mappers and output functions run in a sync
+executor for its language (`@pgfsm/sync-worker-sdk` for TypeScript,
+`pgfsm-sync-worker-sdk` for Python), which dials the gateway's Unix socket and
+registers the FSM versions it serves.
 
 ## Run it
 

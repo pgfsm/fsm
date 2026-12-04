@@ -8,8 +8,8 @@ export type TemplateInput = {
   todo: string;
   lang: OperationLang;
   /**
-   * An input stub's pre-fill (SPEC-013, option A′): the source of the
-   * machine.ts input function it was compiled from, when known.
+   * An input or output stub's pre-fill (SPEC-013 option A′, #781): the source
+   * of the machine.ts function it was compiled from, when known.
    */
   mapperSource?: string;
 };
@@ -22,7 +22,7 @@ export type PreambleFn = (kind: OperationKind) => string;
 
 /** All templates for a single language. `preamble` defaults to `""` when absent. */
 export type LanguageTemplateSet = {
-  /** Every kind, input stubs (SPEC-013) included, in every language (SPEC-018). */
+  /** Every kind, input and output stubs included, in every language (SPEC-018). */
   stubs: Record<OperationKind, TemplateFn>;
   preamble?: PreambleFn;
 };

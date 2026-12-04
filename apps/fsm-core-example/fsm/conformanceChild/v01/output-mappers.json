@@ -1,0 +1,3 @@
+{
+  "root": "({ context })=>({\n      recorded: context.recorded\n    })"
+}

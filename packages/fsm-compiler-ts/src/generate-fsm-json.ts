@@ -311,6 +311,9 @@ export function addMissingAsyncOperationTypeToInvokeActors(
 /** Compile-time only (SPEC-013): input function sources, by input name. */
 export const INPUT_MAPPERS_FILE_NAME = "input-mappers.json";
 
+/** Compile-time only (#781): output function sources, by output name. */
+export const OUTPUT_MAPPERS_FILE_NAME = "output-mappers.json";
+
 /** True for a value JSON round-trips unchanged: no undefined, Date, Map, NaN... */
 function isJsonValue(value: unknown): boolean {
   if (value === null) return true;
@@ -478,25 +481,31 @@ export function addInvokeInputs(
 }
 
 /**
- * Pure (#781): writes each final state's and the root's static `output` into
- * the FSM JSON, read from the machine's raw config, the way
+ * Pure (#781): writes each final state's and the root's `output` into the FSM
+ * JSON, read from the machine's raw config, the way
  * {@linkcode addInvokeInputs} reads `input`. XState keeps `output` only on
  * final states and the root (the machine's output), so only those are read.
  *
  * - A static value is written as `output`. It must be JSON (it's stored in
  *   fsm.json; toJSON() would turn a Date into a string, for example).
- * - A function isn't supported yet (it will be an output sync operation,
- *   `outputName`): it's left out, as before, and its state path is returned
- *   in `outputFunctions` for the caller to warn about.
+ * - A function becomes `outputName`, the name of the output stub the sync
+ *   worker calls with `(context, event)`; its source is returned in
+ *   `outputMappers` (pre-fill for that stub, never written to fsm.json), as
+ *   an input function's is.
+ *
+ * Stub names: the final state's `id` when it has one, else its state path
+ * under the root joined with `_` (`Steps_Finished`); the root's is `root`.
+ * Names that collide (ignoring case) throw.
  */
-export function addStaticOutputs(
+export function addOutputs(
   fsmJSON: FsmDraftStateNode,
   machineConfig: unknown,
-): { fulljson: FsmDraftStateNode; outputFunctions: string[] } {
+): { fulljson: FsmDraftStateNode; outputMappers: Record<string, string> } {
   const clone: FsmDraftStateNode = JSON.parse(JSON.stringify(fsmJSON));
-  const outputFunctions: string[] = [];
+  const outputMappers: Record<string, string> = {};
+  const names = new Map<string, string>(); // lower-cased name -> where
   if (!isPlainObject(machineConfig)) {
-    return { fulljson: clone, outputFunctions };
+    return { fulljson: clone, outputMappers };
   }
 
   function apply(
@@ -507,9 +516,23 @@ export function addStaticOutputs(
     const where = path.join(".") || "(root)";
     const draft = node as Record<string, unknown>;
     delete draft.output;
+    delete draft.outputName;
     if (!("output" in config) || config.output === undefined) return;
     if (typeof config.output === "function") {
-      outputFunctions.push(where);
+      const name = path.length === 0
+        ? "root"
+        : typeof config.id === "string"
+        ? toInputIdentifier(config.id)
+        : toInputIdentifier(path.join("_"));
+      const other = names.get(name.toLowerCase());
+      if (other !== undefined) {
+        throw new Error(
+          `Output stub name ${name} (${where}) collides with ${other}: give one of the final states an id (#781)`,
+        );
+      }
+      names.set(name.toLowerCase(), where);
+      draft.outputName = name;
+      outputMappers[name] = config.output.toString();
       return;
     }
     const output = withoutUndefinedProperties(config.output);
@@ -540,26 +563,58 @@ export function addStaticOutputs(
 
   apply(machineConfig, clone, []);
   visit(machineConfig, clone, []);
-  return { fulljson: clone, outputFunctions };
+  return { fulljson: clone, outputMappers };
 }
 
 /**
  * The input function sources a compile wrote next to fsm.json (SPEC-013), or
  * `{}` when there are none.
  */
-export async function readInputMappers(
+export function readInputMappers(
   fsmJsonDirAbsPath: string,
 ): Promise<Record<string, string>> {
+  return readMappers(`${fsmJsonDirAbsPath}/${INPUT_MAPPERS_FILE_NAME}`);
+}
+
+/**
+ * The output function sources a compile wrote next to fsm.json (#781), or
+ * `{}` when there are none.
+ */
+export function readOutputMappers(
+  fsmJsonDirAbsPath: string,
+): Promise<Record<string, string>> {
+  return readMappers(`${fsmJsonDirAbsPath}/${OUTPUT_MAPPERS_FILE_NAME}`);
+}
+
+async function readMappers(path: string): Promise<Record<string, string>> {
   try {
-    const parsed = JSON.parse(
-      await Deno.readTextFile(
-        `${fsmJsonDirAbsPath}/${INPUT_MAPPERS_FILE_NAME}`,
-      ),
-    );
+    const parsed = JSON.parse(await Deno.readTextFile(path));
     return isPlainObject(parsed) ? parsed as Record<string, string> : {};
   } catch (err) {
     if (isNotFoundError(err)) return {};
     throw err;
+  }
+}
+
+/**
+ * Writes function sources by name as JSON at `path`, or removes the file when
+ * there are none. Compile-time only: pre-fill for new stubs, not part of the
+ * definition, never loaded into the database.
+ */
+async function writeMappers(
+  path: string,
+  mappers: Record<string, string>,
+): Promise<void> {
+  if (Object.keys(mappers).length > 0) {
+    await writeOwnedFile(
+      path,
+      JSON.stringify(mappers, null, 2) + "\n",
+      "generated",
+    );
+  } else {
+    await Deno.remove(path).catch((err) => {
+      if (!isNotFoundError(err)) throw err;
+    });
   }
 }
 
@@ -572,6 +627,8 @@ interface CompiledMachine {
   >["fulljson"];
   /** Input function sources by input name (SPEC-013), for input-mappers.json. */
   inputMappers: Record<string, string>;
+  /** Output function sources by output name (#781), for output-mappers.json. */
+  outputMappers: Record<string, string>;
 }
 
 /**
@@ -645,20 +702,14 @@ async function compileMachineFile(
     machineConfig.config,
   );
 
-  // step 7 — addStaticOutputs (pure, #781): a final state's and the root's
-  // static output, read from the raw machine config.
-  const { fulljson: fsmJSON, outputFunctions } = addStaticOutputs(
+  // step 7 — addOutputs (pure, #781): a final state's and the root's output
+  // (literal or outputName), read from the raw machine config.
+  const { fulljson: fsmJSON, outputMappers } = addOutputs(
     withInputs,
     machineConfig.config,
   );
-  for (const where of outputFunctions) {
-    logger.warn(
-      "The output of {where} is a function, which isn't supported yet: it's left out of fsm.json (#781)",
-      { where },
-    );
-  }
 
-  return { xstateFsmJSON, fsmJSON, inputMappers };
+  return { xstateFsmJSON, fsmJSON, inputMappers, outputMappers };
 }
 
 /**
@@ -671,22 +722,18 @@ async function writeCompiledMachine(
   absOutputFolderPath: string,
   showRecommendation: boolean,
 ): Promise<void> {
-  const { xstateFsmJSON, fsmJSON, inputMappers } = compiled;
+  const { xstateFsmJSON, fsmJSON, inputMappers, outputMappers } = compiled;
   await Deno.mkdir(absOutputFolderPath, { recursive: true });
-  // Compile-time only (SPEC-013): pre-fill for new input stubs. Not part of
-  // the definition, never loaded into the database.
-  const inputMappersPath = `${absOutputFolderPath}/${INPUT_MAPPERS_FILE_NAME}`;
-  if (Object.keys(inputMappers).length > 0) {
-    await writeOwnedFile(
-      inputMappersPath,
-      JSON.stringify(inputMappers, null, 2) + "\n",
-      "generated",
-    );
-  } else {
-    await Deno.remove(inputMappersPath).catch((err) => {
-      if (!isNotFoundError(err)) throw err;
-    });
-  }
+  // Compile-time only (SPEC-013, #781): pre-fill for new input and output
+  // stubs. Not part of the definition, never loaded into the database.
+  await writeMappers(
+    `${absOutputFolderPath}/${INPUT_MAPPERS_FILE_NAME}`,
+    inputMappers,
+  );
+  await writeMappers(
+    `${absOutputFolderPath}/${OUTPUT_MAPPERS_FILE_NAME}`,
+    outputMappers,
+  );
   await writeOwnedFile(
     `${absOutputFolderPath}/xstate-fsm.json`,
     JSON.stringify(xstateFsmJSON, null, 2) + "\n",

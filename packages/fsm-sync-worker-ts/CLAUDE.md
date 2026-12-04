@@ -208,9 +208,13 @@ event. When the machine is done, the root's output is resolved with the root's
 done.state event (XState's `getMachineOutput`) and passed to the archive as
 `fsm_instance_data_save_fsm_output` (fsm_core 1.4.0): saved as
 `fsm_instance_output`, and sent to a parent FSM as its `xstate.done.actor`
-event's data (a child with no output still sends its context). Only static
-outputs so far; an output function (`outputName`) logs an error and gives
-`undefined` until the output sync operation exists.
+event's data (a child with no output still sends its context). An output
+function (`outputName`) is the `output` sync operation of that name, called with
+the context at that point and that event (`resolveOutput` in the engine's
+`fsmworker-helper.ts`): one that's missing (refused at startup, below) or
+returns a value that isn't JSON is logged and gives no output, `undefined` is no
+output, and one that throws fails the step (SPEC-014). Output functions run
+in-process and in every executor (`OPERATION_TYPE_OUTPUT`).
 
 ## Discarded macrosteps and stopped instances (SPEC-011, #534)
 
@@ -247,10 +251,11 @@ with different content, from loads that raced before the unique constraint),
 `unimplemented` (#621: a definition that matches but calls a guard, named delay
 or input mapper with no registration for that FSM version;
 `syncOperationsNamedIn` lists what an fsm.json calls: transitions' `guard`,
-`xstate.raise` delay keys that aren't numbers, invokes' `inputName`; actions
-aren't checked, since a missing one is skipped, as in XState). Any problem
-throws one `FsmDefinitionCheckError` listing them all, after ending the pool, so
-the fsmlet never registers and the scheduler never routes work to it.
+`xstate.raise` delay keys that aren't numbers, invokes' `inputName`, final
+states' and the root's `outputName` (#781); actions aren't checked, since a
+missing one is skipped, as in XState). Any problem throws one
+`FsmDefinitionCheckError` listing them all, after ending the pool, so the fsmlet
+never registers and the scheduler never routes work to it.
 
 - `fsmDefinitions` is `startFsmlet`/`runFsmlet`'s required third argument
   (#422), after the registrations it's checked against. For JavaScript callers,
