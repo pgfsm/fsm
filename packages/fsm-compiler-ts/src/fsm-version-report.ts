@@ -22,7 +22,13 @@ import type {
 import { isNotFoundError } from "./util.ts";
 
 const SYNC_WORKER_DIR_NAME = "sync-worker";
-const SYNC_KINDS = ["actions", "guards", "delays", "inputs"] as const;
+const SYNC_KINDS = [
+  "actions",
+  "guards",
+  "delays",
+  "inputs",
+  "outputs",
+] as const;
 
 /**
  * Every check that can refuse a single-file `generateAll`, run on the new

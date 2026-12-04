@@ -1,5 +1,10 @@
 /** The kind of a sync operation (SPEC-018, section 2). */
-export type SyncOperationType = "action" | "guard" | "delay" | "input";
+export type SyncOperationType =
+  | "action"
+  | "guard"
+  | "delay"
+  | "input"
+  | "output";
 
 /**
  * Read-only facts about a call (SPEC-018, section 2). There's no database
@@ -23,7 +28,9 @@ export type SyncOperationMeta = {
  * - `action`: the new context, or `undefined` to keep it;
  * - `guard`: a boolean (`undefined` counts as false);
  * - `delay`: milliseconds (`undefined`: the delay doesn't resolve);
- * - `input`: the invoke's input (`undefined` is `null`).
+ * - `input`: the invoke's input (`undefined` is `null`);
+ * - `output`: a final state's or the machine's output (`undefined`: no
+ *   output, #781).
  *
  * The value must be JSON. A throw fails the step as a `SyncOperationError`,
  * retried under SPEC-014.

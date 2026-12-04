@@ -14,6 +14,7 @@ class OperationType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     OPERATION_TYPE_GUARD: _ClassVar[OperationType]
     OPERATION_TYPE_DELAY: _ClassVar[OperationType]
     OPERATION_TYPE_INPUT: _ClassVar[OperationType]
+    OPERATION_TYPE_OUTPUT: _ClassVar[OperationType]
 
 class RegistrationProblemKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -31,6 +32,7 @@ OPERATION_TYPE_ACTION: OperationType
 OPERATION_TYPE_GUARD: OperationType
 OPERATION_TYPE_DELAY: OperationType
 OPERATION_TYPE_INPUT: OperationType
+OPERATION_TYPE_OUTPUT: OperationType
 REGISTRATION_PROBLEM_KIND_UNSPECIFIED: RegistrationProblemKind
 REGISTRATION_PROBLEM_KIND_MISSING: RegistrationProblemKind
 REGISTRATION_PROBLEM_KIND_AMBIGUOUS: RegistrationProblemKind

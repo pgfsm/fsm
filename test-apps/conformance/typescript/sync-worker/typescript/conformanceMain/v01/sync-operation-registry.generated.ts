@@ -4,17 +4,20 @@ import { addFromEvent } from "./actions/addFromEvent/addFromEvent.ts";
 import { double } from "./actions/double/double.ts";
 import { slowAction } from "./actions/slowAction/slowAction.ts";
 import { tooSlowAction } from "./actions/tooSlowAction/tooSlowAction.ts";
+import { keepOutput } from "./actions/keepOutput/keepOutput.ts";
 import { alwaysThrows } from "./guards/alwaysThrows/alwaysThrows.ts";
 import { isFalse } from "./guards/isFalse/isFalse.ts";
 import { isTrue } from "./guards/isTrue/isTrue.ts";
 import { throwsIfCalled } from "./guards/throwsIfCalled/throwsIfCalled.ts";
 import { delaypause } from "./delays/pause/pause.ts";
 import { WithChild_conformanceChild } from "./inputs/WithChild_conformanceChild/WithChild_conformanceChild.ts";
+import { root } from "./outputs/root/root.ts";
+import { Producing_Made } from "./outputs/Producing_Made/Producing_Made.ts";
 
 export type SyncOperationRegistration = {
   fsmName: string;
   fsmVersion: string;
-  syncOperationType: "action" | "guard" | "delay" | "input";
+  syncOperationType: "action" | "guard" | "delay" | "input" | "output";
   syncOperationName: string;
   syncOperationLanguage: string;
   // Called (context, event, params, meta), in a sync executor and in
@@ -33,7 +36,7 @@ export type SyncOperationMeta = {
   readonly fsmName: string;
   readonly fsmVersion: string;
   readonly instanceId: string;
-  readonly operationType: "action" | "guard" | "delay" | "input";
+  readonly operationType: "action" | "guard" | "delay" | "input" | "output";
   readonly operationName: string;
   /** The SPEC-014 attempt of the step this call belongs to, from 1. */
   readonly attempt: number;
@@ -51,7 +54,7 @@ export const FSM_DEFINITION: FsmDefinitionDigest = {
   fsmName: "conformanceMain",
   fsmVersion: "v01",
   fsmJsonSha256:
-    "f925e8837590388430c8b561a6593bde5d281d6445f6d0d867ab7a53bf74f9a7",
+    "0481a648da95a192bdd319b48dfaedbd72d7823962916bb3145025a1efe3ecde",
 };
 
 export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
@@ -94,6 +97,14 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "tooSlowAction",
     syncOperationLanguage: "typescript",
     handler: tooSlowAction,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "keepOutput",
+    syncOperationLanguage: "typescript",
+    handler: keepOutput,
   },
   {
     fsmName: "conformanceMain",
@@ -142,5 +153,21 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     syncOperationName: "WithChild_conformanceChild",
     syncOperationLanguage: "typescript",
     handler: WithChild_conformanceChild,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "output",
+    syncOperationName: "root",
+    syncOperationLanguage: "typescript",
+    handler: root,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "output",
+    syncOperationName: "Producing_Made",
+    syncOperationLanguage: "typescript",
+    handler: Producing_Made,
   },
 ];

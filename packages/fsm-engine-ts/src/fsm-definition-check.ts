@@ -16,7 +16,8 @@ import type { SyncOperationIdentity } from "./operations.ts";
  * (SPEC-006): no definition loaded, several different ones loaded (left over
  * from concurrent loads before the unique constraint), one whose content
  * differs from the fsm.json this worker was compiled from, or one naming a
- * guard, delay or input mapper this worker has no implementation for (#621).
+ * guard, delay, input mapper or output function this worker has no
+ * implementation for (#621, #781).
  */
 export type FsmDefinitionProblem = {
   fsm_name: string;
@@ -38,7 +39,7 @@ export class FsmDefinitionCheckError extends Error {
         "A drifted definition can't be reloaded under the same version: rebuild the worker from the loaded fsm.json, or give the changed fsm.json a new version and load that.",
         ...(problems.some((p) => p.reason === "unimplemented")
           ? [
-            "An unimplemented guard, delay or input mapper has no entry in SYNC_OPERATION_REGISTRATIONS: regenerate the sync worker (its stubs are kept) so the generated registry includes it.",
+            "An unimplemented guard, delay, input mapper or output function has no entry in SYNC_OPERATION_REGISTRATIONS: regenerate the sync worker (its stubs are kept) so the generated registry includes it.",
           ]
           : []),
       ].join("\n"),
@@ -48,15 +49,17 @@ export class FsmDefinitionCheckError extends Error {
 }
 
 type SyncOperationRef = {
-  type: "guard" | "delay" | "input";
+  type: "guard" | "delay" | "input" | "output";
   name: string;
 };
 
 /**
- * The guards, named delays and input mappers an fsm.json calls (#621): a
+ * The guards, named delays, input mappers and output functions an fsm.json
+ * calls (#621): a
  * transition's `guard`; an `after` raise's delay key when it isn't a number
  * of milliseconds (what the worker passes to the delay function); an
- * invoke's `inputName`. Actions aren't listed: a missing action is skipped,
+ * invoke's `inputName`; a final state's or the root's `outputName` (#781).
+ * Actions aren't listed: a missing action is skipped,
  * as in XState.
  */
 export function syncOperationsNamedIn(fsmJson: Json): SyncOperationRef[] {
@@ -71,6 +74,7 @@ export function syncOperationsNamedIn(fsmJson: Json): SyncOperationRef[] {
     if (node === null || typeof node !== "object") return;
     if (typeof node.guard === "string") add("guard", node.guard);
     if (typeof node.inputName === "string") add("input", node.inputName);
+    if (typeof node.outputName === "string") add("output", node.outputName);
     if (node.type === "xstate.raise") {
       const key = delayKey(node);
       if (key !== undefined && key !== "" && !/^\d+(\.\d+)?$/.test(key)) {

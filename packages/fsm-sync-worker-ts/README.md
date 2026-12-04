@@ -62,7 +62,7 @@ await runFsmlet(
 
 ### Handler arguments
 
-Every handler (action, guard, delay, input mapper) is called
+Every handler (action, guard, delay, input mapper, output function) is called
 `(context, event, params, meta)`. `params` is the operation's params from the
 FSM definition (`{}` when it has none); `meta` is
 `{ fsmName, fsmVersion, instanceId, operationType, operationName,
@@ -104,8 +104,8 @@ await runFsmlet(dbConfig, SYNC_OPERATION_REGISTRATIONS, FSM_DEFINITIONS, {
 
 The whole step re-runs, so keep sync operations pure (I/O belongs in actors).
 Database and pgmq failures aren't counted: they're retried until they succeed. A
-missing guard, delay or input mapper stops the fsmlet from starting (see
-"Startup check"); a missing action is skipped, as in XState.
+missing guard, delay, input mapper or output function stops the fsmlet from
+starting (see "Startup check"); a missing action is skipped, as in XState.
 
 Upgrading from 0.5: an action or input mapper that throws used to be logged and
 skipped; it now ends the instance in `error` after `maxAttempts`.

@@ -4,12 +4,15 @@ from .actions.addFromEvent.addFromEvent import addFromEvent
 from .actions.double.double import double
 from .actions.slowAction.slowAction import slowAction
 from .actions.tooSlowAction.tooSlowAction import tooSlowAction
+from .actions.keepOutput.keepOutput import keepOutput
 from .guards.alwaysThrows.alwaysThrows import alwaysThrows
 from .guards.isFalse.isFalse import isFalse
 from .guards.isTrue.isTrue import isTrue
 from .guards.throwsIfCalled.throwsIfCalled import throwsIfCalled
 from .delays.pause.pause import delaypause
 from .inputs.WithChild_conformanceChild.WithChild_conformanceChild import WithChild_conformanceChild
+from .outputs.root.root import root
+from .outputs.Producing_Made.Producing_Made import Producing_Made
 
 # Canonical (RFC 8785) SHA-256 of the fsm.json this registry was generated
 # from; the fsmlet rejects the executor's registration if the loaded
@@ -17,7 +20,7 @@ from .inputs.WithChild_conformanceChild.WithChild_conformanceChild import WithCh
 FSM_DEFINITION = {
     "fsm_name": "conformanceMain",
     "fsm_version": "v01",
-    "fsm_json_sha256": "f925e8837590388430c8b561a6593bde5d281d6445f6d0d867ab7a53bf74f9a7",
+    "fsm_json_sha256": "0481a648da95a192bdd319b48dfaedbd72d7823962916bb3145025a1efe3ecde",
 }
 
 # pgfsm.sync_worker_sdk.SyncOperationRegistration entries.
@@ -61,6 +64,14 @@ SYNC_OPERATION_REGISTRATIONS = [
         "sync_operation_name": "tooSlowAction",
         "sync_operation_language": "python",
         "handler": tooSlowAction,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "keepOutput",
+        "sync_operation_language": "python",
+        "handler": keepOutput,
     },
     {
         "fsm_name": "conformanceMain",
@@ -109,5 +120,21 @@ SYNC_OPERATION_REGISTRATIONS = [
         "sync_operation_name": "WithChild_conformanceChild",
         "sync_operation_language": "python",
         "handler": WithChild_conformanceChild,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "output",
+        "sync_operation_name": "root",
+        "sync_operation_language": "python",
+        "handler": root,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "output",
+        "sync_operation_name": "Producing_Made",
+        "sync_operation_language": "python",
+        "handler": Producing_Made,
     },
 ]

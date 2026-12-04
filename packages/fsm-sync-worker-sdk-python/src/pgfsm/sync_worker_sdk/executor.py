@@ -61,6 +61,7 @@ _OPERATION_TYPES: Dict[str, int] = {
     "guard": pb.OPERATION_TYPE_GUARD,
     "delay": pb.OPERATION_TYPE_DELAY,
     "input": pb.OPERATION_TYPE_INPUT,
+    "output": pb.OPERATION_TYPE_OUTPUT,
 }
 _OPERATION_TYPE_NAMES: Dict[int, str] = {v: k for k, v in _OPERATION_TYPES.items()}
 

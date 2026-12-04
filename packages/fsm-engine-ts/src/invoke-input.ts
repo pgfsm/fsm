@@ -16,7 +16,7 @@ export type InputProblem = {
 };
 
 /** True for a value JSON round-trips unchanged. */
-function isJsonValue(value: unknown): boolean {
+export function isJsonValue(value: unknown): boolean {
   if (value === null) return true;
   switch (typeof value) {
     case "string":

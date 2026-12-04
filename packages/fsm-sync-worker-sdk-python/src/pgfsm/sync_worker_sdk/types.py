@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Literal, TypedDict, Union
 
-SyncOperationType = Literal["action", "guard", "delay", "input"]
+SyncOperationType = Literal["action", "guard", "delay", "input", "output"]
 """The kind of a sync operation (SPEC-018, section 2)."""
 
 
@@ -34,7 +34,8 @@ type:
 - ``action``: the new context, or ``None`` to keep it;
 - ``guard``: a bool (``None`` counts as false);
 - ``delay``: milliseconds (``None``: the delay doesn't resolve);
-- ``input``: the invoke's input (``None`` is JSON ``null``).
+- ``input``: the invoke's input (``None`` is JSON ``null``);
+- ``output``: a final state's or the machine's output (``None``: no output, #781).
 
 The value must be JSON. A raise fails the step as a ``SyncOperationError``,
 retried under SPEC-014. A blocking (``def``) handler runs on a worker thread.

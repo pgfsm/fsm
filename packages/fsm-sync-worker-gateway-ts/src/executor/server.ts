@@ -92,6 +92,7 @@ const OPERATION_TYPES = new Map<
   [Number(OperationType.GUARD), "guard"],
   [Number(OperationType.DELAY), "delay"],
   [Number(OperationType.INPUT), "input"],
+  [Number(OperationType.OUTPUT), "output"],
 ]);
 
 const OPERATION_TYPE_NUMBERS: Record<
@@ -102,6 +103,7 @@ const OPERATION_TYPE_NUMBERS: Record<
   guard: Number(OperationType.GUARD),
   delay: Number(OperationType.DELAY),
   input: Number(OperationType.INPUT),
+  output: Number(OperationType.OUTPUT),
 };
 
 /**

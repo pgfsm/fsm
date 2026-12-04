@@ -227,6 +227,9 @@ pub enum OperationType {
     /// Returns the input of an invoked actor or child FSM (SPEC-013). No value
     /// is null.
     Input = 4,
+    /// Returns a final state's or the machine's output (#781). No value is no
+    /// output.
+    Output = 5,
 }
 impl OperationType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -240,6 +243,7 @@ impl OperationType {
             Self::Guard => "OPERATION_TYPE_GUARD",
             Self::Delay => "OPERATION_TYPE_DELAY",
             Self::Input => "OPERATION_TYPE_INPUT",
+            Self::Output => "OPERATION_TYPE_OUTPUT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -250,6 +254,7 @@ impl OperationType {
             "OPERATION_TYPE_GUARD" => Some(Self::Guard),
             "OPERATION_TYPE_DELAY" => Some(Self::Delay),
             "OPERATION_TYPE_INPUT" => Some(Self::Input),
+            "OPERATION_TYPE_OUTPUT" => Some(Self::Output),
             _ => None,
         }
     }

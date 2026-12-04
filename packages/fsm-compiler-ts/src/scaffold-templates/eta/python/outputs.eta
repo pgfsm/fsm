@@ -1,0 +1,17 @@
+# <%~ it.label %>: <%~ it.name %>
+# Computes this final state's output (#781), or the machine's for `root`: the
+# sync executor calls it with the instance's context and the event the output
+# is resolved with, and what it returns (JSON) is the data of the parent's
+# done.state event (`event["eventPayload"]` in onDone), or the instance's
+# output. Return None for no output.
+<% if (it.mapperSource) { -%>
+#
+# machine.ts's output function, for reference (port it here):
+<% for (const line of it.mapperSource.split("\n")) { -%>
+#   <%~ line %>
+<% } -%>
+<% } -%>
+def <%~ it.fnName %>(context, event, params, meta):
+    # <%~ it.todo %>
+    return None
+

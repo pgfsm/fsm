@@ -5,7 +5,7 @@ import { assignError } from "./actions/assignError/assignError.ts";
 export type SyncOperationRegistration = {
   fsmName: string;
   fsmVersion: string;
-  syncOperationType: "action" | "guard" | "delay" | "input";
+  syncOperationType: "action" | "guard" | "delay" | "input" | "output";
   syncOperationName: string;
   syncOperationLanguage: string;
   // Called (context, event, params, meta), in a sync executor and in
@@ -24,7 +24,7 @@ export type SyncOperationMeta = {
   readonly fsmName: string;
   readonly fsmVersion: string;
   readonly instanceId: string;
-  readonly operationType: "action" | "guard" | "delay" | "input";
+  readonly operationType: "action" | "guard" | "delay" | "input" | "output";
   readonly operationName: string;
   /** The SPEC-014 attempt of the step this call belongs to, from 1. */
   readonly attempt: number;

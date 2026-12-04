@@ -1,8 +1,13 @@
 // SPEC-014's error policy for sync operations: what the worker does when a
-// guard, action, delay function or input mapper throws.
+// guard, action, delay function, input mapper or output function throws.
 
 /** The kinds of sync operation a step calls (SPEC-014). */
-export type SyncOperationKind = "guard" | "action" | "delay" | "input";
+export type SyncOperationKind =
+  | "guard"
+  | "action"
+  | "delay"
+  | "input"
+  | "output";
 
 /**
  * A throw from a sync operation, as opposed to a platform error (the database,

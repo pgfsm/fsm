@@ -91,7 +91,8 @@ event. `SPEC012_LANGUAGES` narrows the languages. CI runs it last in the
 `fsm.json` here (no generated stubs). Static outputs only: `Steps`' final state
 has an output its `onDone` keeps in context, the invoked child FSM's machine
 output reaches the parent's `onDone`, and the parent's own output is saved when
-it ends. `output781Parent/v01/output781-journey-test.ts` runs the scheduler and
+it ends. Output functions are covered by the conformance suite below, in every
+executor. `output781Parent/v01/output781-journey-test.ts` runs the scheduler and
 an in-process fsmlet with its two actions registered inline, and skips without
 `DATABASE_URL`. CI runs it after SPEC-013's.
 
@@ -158,11 +159,14 @@ in-process (`@pgfsm/sync-worker`, the baseline), and through
 
 Scenarios: exit/transition/entry/initial order and context threading, then
 `done.state` (`ORDER`, `FINISH`); lazy guard selection in parallel regions
-(`PICK`, `GO`); a named `after` delay (`WAIT`); child FSM input (`SPAWN`); a
-throwing guard (`BREAK`); a 600 ms action (`SLOW`). Executor ways only: the
-executor SIGKILLed mid-call and restarted within the grace period must end like
-in-process `SLOW`; a call past the 1.5 s deadline (`TOO_SLOW`) must fail the
-same way in both executors.
+(`PICK`, `GO`); a named `after` delay (`WAIT`); child FSM input and output
+(`SPAWN`: the child's output function gives its machine output); a throwing
+guard (`BREAK`); a 600 ms action (`SLOW`); final-state and machine output
+functions (`OUTPUT`, `MAKE`, `END`, #781: `Producing.Made`'s output reaches
+`onDone`, and the machine's output reads the top-level `Ended`'s static output
+from its done event). Executor ways only: the executor SIGKILLed mid-call and
+restarted within the grace period must end like in-process `SLOW`; a call past
+the 1.5 s deadline (`TOO_SLOW`) must fail the same way in both executors.
 
 After each scenario it reads what the archive wrote: the instance and its
 children (state, status, context, output, error, XState snapshot, invoke and

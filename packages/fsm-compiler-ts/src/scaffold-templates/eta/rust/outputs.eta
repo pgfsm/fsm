@@ -1,0 +1,17 @@
+// <%~ it.label %>: <%~ it.name %>
+// Computes this final state's output (#781), or the machine's for `root`,
+// from the instance's context and the event the output is resolved with. The
+// Rust sync executor is SPEC-018 milestone 2; until then this stub isn't run.
+<% if (it.mapperSource) { -%>
+//
+// machine.ts's output function, for reference (port it here):
+<% for (const line of it.mapperSource.split("\n")) { -%>
+//   <%~ line %>
+<% } -%>
+<% } -%>
+#[allow(non_snake_case)]
+pub fn <%~ it.fnName %>(context: &serde_json::Value, event: &serde_json::Value) -> serde_json::Value {
+    // <%~ it.todo %>
+    serde_json::Value::Null
+}
+

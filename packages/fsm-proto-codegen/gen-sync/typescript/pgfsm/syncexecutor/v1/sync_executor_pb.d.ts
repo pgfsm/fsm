@@ -47,6 +47,14 @@ export declare enum OperationType {
    * @generated from enum value: OPERATION_TYPE_INPUT = 4;
    */
   INPUT = 4,
+
+  /**
+   * Returns a final state's or the machine's output (#781). No value is no
+   * output.
+   *
+   * @generated from enum value: OPERATION_TYPE_OUTPUT = 5;
+   */
+  OUTPUT = 5,
 }
 
 /**
