@@ -55,7 +55,7 @@ Flow:
 | [SPEC-016](spec-016-installation-and-distribution.md)      | Installation and Distribution                                            | Accepted    |
 | [SPEC-017](spec-017-licensing-agpl-core-apache-sdks.md)    | Licensing — AGPL-3.0-only Engine, Apache-2.0 SDKs                        | Accepted    |
 | [SPEC-018](spec-018-sync-operation-executors.md)           | Sync Operations Run in Separate Per-Language Executors                   | Accepted    |
-| [SPEC-019](spec-019-action-effects.md)                     | Named Actions Return Effects (`raise` and `cancel` as Data)              | Draft       |
+| [SPEC-019](spec-019-action-effects.md)                     | Named Actions Return Effects (`raise` and `cancel` as Data)              | Accepted    |
 
 SPEC-001 (Polyglot Actor Workers for Compiled Languages via Local IPC) graduated
 directly to
