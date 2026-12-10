@@ -2,10 +2,6 @@ import { getLogger } from "@logtape/logtape";
 import { writeOwnedFile } from "./write-policy.ts";
 
 const logger = getLogger(["@pgfsm/compiler", "generate"]);
-import { Ajv } from "ajv";
-import machineSchema from "../../database-src/fsm.machine.schema.v3.json" with {
-  type: "json",
-};
 import {
   DELAY_ACTION_NAME_PREFIX,
   isNotFoundError,
@@ -13,10 +9,11 @@ import {
   RAISE_CANCEL,
 } from "./util.ts";
 import { ensureImportMapResolution } from "./import-resolution.ts";
+import { assertOnlyNamedReferences } from "./named-references.ts";
 import {
-  assertFsmJsonOnlyNamedReferences,
-  assertOnlyNamedReferences,
-} from "./named-references.ts";
+  assertFsmJsonMatchesSchema,
+  assertValidFsmJsonInput,
+} from "./fsm-json-schema.ts";
 import type { AnyStateNodeDefinition } from "xstate";
 import type {
   ActionObject,
@@ -67,6 +64,39 @@ function removeNullActions(obj: AnyStateNodeDefinition): FsmDraftStateNode {
       }
     }
 
+    if (state.states) {
+      for (const subKey of Object.keys(state.states)) {
+        visitState(state.states[subKey]);
+      }
+    }
+  }
+
+  visitState(clone);
+  return clone;
+}
+
+/**
+ * Pure function — returns a new FSM JSON where every transition without a
+ * `target` gets `target: []`. A targetless transition (`onDone: { actions }`,
+ * `on: { E: { actions } }`) runs its actions and stays in the same state;
+ * `toJSON()` leaves its `target` out, but the fsm.json schema requires one.
+ * The database loads a missing target and `[]` the same way (no targets).
+ * Covers `on` and `transitions`; `initial` is left alone. Does not mutate the input.
+ */
+export function addMissingTargets(obj: FsmDraftStateNode): FsmDraftStateNode {
+  const clone: FsmDraftStateNode = JSON.parse(JSON.stringify(obj));
+
+  function fill(transition: FsmDraftTransition) {
+    if (transition.target === undefined) transition.target = [];
+  }
+
+  function visitState(state: FsmDraftStateNode) {
+    if (state.on) {
+      for (const eventKey of Object.keys(state.on)) {
+        state.on[eventKey].forEach(fill);
+      }
+    }
+    if (Array.isArray(state.transitions)) state.transitions.forEach(fill);
     if (state.states) {
       for (const subKey of Object.keys(state.states)) {
         visitState(state.states[subKey]);
@@ -713,9 +743,20 @@ async function compileMachineFile(
 
   // step 7 — addOutputs (pure, #781): a final state's and the root's output
   // (literal or outputName), read from the raw machine config.
-  const { fulljson: fsmJSON, outputMappers } = addOutputs(
+  const { fulljson: withOutputs, outputMappers } = addOutputs(
     withInputs,
     machineConfig.config,
+  );
+
+  // step 8 — addMissingTargets (pure): `target: []` on targetless transitions
+  const fsmJSON = addMissingTargets(withOutputs);
+
+  // step 9 — the compiled fsm.json must match the schema; throws before
+  // anything is written. A failure here is a compiler or schema gap, not
+  // something machine.ts can fix by itself.
+  assertFsmJsonMatchesSchema(
+    fsmJSON,
+    `The fsm.json compiled from ${machineTsPath}`,
   );
 
   return { xstateFsmJSON, fsmJSON, inputMappers, outputMappers };
@@ -723,13 +764,12 @@ async function compileMachineFile(
 
 /**
  * Writes a compiled machine's xstate-fsm.json + fsm.json into
- * `absOutputFolderPath` (created if missing), then optionally validates
- * fsm.json against the machine schema.
+ * `absOutputFolderPath` (created if missing). The fsm.json was already
+ * checked against the schema by {@linkcode compileMachineFile}.
  */
 async function writeCompiledMachine(
   compiled: CompiledMachine,
   absOutputFolderPath: string,
-  showRecommendation: boolean,
 ): Promise<void> {
   const { xstateFsmJSON, fsmJSON, inputMappers, outputMappers } = compiled;
   await Deno.mkdir(absOutputFolderPath, { recursive: true });
@@ -753,23 +793,6 @@ async function writeCompiledMachine(
     JSON.stringify(fsmJSON, null, 2) + "\n",
     "generated",
   );
-
-  if (showRecommendation) {
-    const ajv = new Ajv({ allErrors: true, strict: true, verbose: true });
-    const validate = ajv.compile(machineSchema);
-    const valid = validate(fsmJSON);
-    if (!valid) {
-      logger.warning(
-        "[recommendation] fsm.json schema issues in {path}/fsm.json: {errors}",
-        { path: absOutputFolderPath, errors: validate.errors },
-      );
-    } else {
-      logger.info(
-        "[recommendation] fsm.json passes schema validation in {path}",
-        { path: absOutputFolderPath },
-      );
-    }
-  }
 }
 
 /**
@@ -788,18 +811,18 @@ async function writeCompiledMachine(
  * successfully" with exit 0 even when nothing was actually written.
  * @param absFolderPath Absolute path to the versioned FSM directory containing machine.ts (e.g. /…/creditCheck/v01)
  * @param version Version string (e.g. "v01") used when filling in missing asyncOperationVersion on invoke actors
- * @param showRecommendation When true, validates fsm.json against the machine schema and logs issues
+ * @param _showRecommendation Deprecated, ignored: the fsm.json schema check now always runs, and fails the compile
  * @param absOutputFolderPath Where fsm.json/xstate-fsm.json get written — independent of absFolderPath, which is only ever read from. Defaults to absFolderPath.
  */
 export async function generateFsmJSONFromMachineFile(
   absFolderPath: string,
   version: string,
-  showRecommendation: boolean = false,
+  _showRecommendation: boolean = false,
   absOutputFolderPath: string = absFolderPath,
 ) {
   const compiled = await compileMachineFile(absFolderPath, version);
   if (!compiled) return;
-  await writeCompiledMachine(compiled, absOutputFolderPath, showRecommendation);
+  await writeCompiledMachine(compiled, absOutputFolderPath);
 }
 
 /** Name of the plugin-root directory single-file mode writes under (#376). */
@@ -855,6 +878,7 @@ export interface GenerateFsmJsonIntoFsmDirOptions {
   fsmVersion: string;
   /** Root `fsm/<fsmName>/<fsmVersion>/` is created under — the CLI passes `Deno.cwd()`. */
   writeRootAbsPath: string;
+  /** @deprecated Ignored: the fsm.json schema check now always runs, and fails the compile. */
   showRecommendation?: boolean;
   /** Overwrite a target fsm.json that belongs to a different machine id. */
   force?: boolean;
@@ -883,7 +907,6 @@ export async function generateFsmJSONIntoFsmDir(
     fsmName,
     fsmVersion,
     writeRootAbsPath,
-    showRecommendation = false,
     force = false,
     beforeWrite,
   } = options;
@@ -899,7 +922,7 @@ export async function generateFsmJSONIntoFsmDir(
   const targetDir = fsmVersionDirAbsPath(writeRootAbsPath, fsmName, fsmVersion);
   await assertSameMachineIdOrForce(targetDir, compiled.fsmJSON.id, force);
   await beforeWrite?.(compiled.fsmJSON as unknown as FsmMachineJson);
-  await writeCompiledMachine(compiled, targetDir, showRecommendation);
+  await writeCompiledMachine(compiled, targetDir);
   logger.info("Wrote fsm.json + xstate-fsm.json to {targetDir}", {
     targetDir,
   });
@@ -958,8 +981,9 @@ export async function copyFsmJsonIntoFsmDir(
   } catch (err) {
     throw new Error(`${fsmJsonPath} is not valid JSON`, { cause: err });
   }
-  // #786: an fsm.json given as input skips the machine.ts check.
-  assertFsmJsonOnlyNamedReferences(parsed, fsmJsonPath);
+  // An fsm.json given as input skips compiling, so it gets the schema and
+  // #786 named-reference checks here instead.
+  assertValidFsmJsonInput(parsed, fsmJsonPath);
   if (sourceReal === targetReal) {
     await beforeWrite?.(parsed);
     return targetPath;
@@ -997,7 +1021,8 @@ async function generateFsmJSONFromFolder(
  * gets a chance to generate — but once the walk finishes, any failures
  * collected along the way are thrown together as an {@linkcode AggregateError}
  * so the caller (the CLI) still reports overall failure instead of silently
- * exiting 0 (see #214).
+ * exiting 0 (see #214). `showRecommendation` is deprecated and ignored: the
+ * fsm.json schema check now always runs.
  */
 export async function generateFsmJSONFromFolders(
   folderPath: string,

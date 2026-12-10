@@ -44,7 +44,7 @@ export const FSM_DEFINITION: FsmDefinitionDigest = {
   fsmName: "vitalsWorkflow",
   fsmVersion: "v02",
   fsmJsonSha256:
-    "4fc44694a06c523f1c5ece495226b6585f1f0cf310ce7514e4decc07cbd7c4fe",
+    "9e4742be00d302972a4cb088edfab0211174adafa9475929db71a770e8582dcb",
 };
 
 export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [

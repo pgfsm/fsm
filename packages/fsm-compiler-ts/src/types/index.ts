@@ -233,7 +233,8 @@ export type ActorsBarrelLang = "typescript" | "python" | "rust";
  * by conditionally-skipped actions in `machine.ts` (stripped by
  * `removeNullActions`). By the time `generateFsmJSONFromMachineFile`
  * finishes the pipeline, the result should satisfy `FsmMachineJson` —
- * enforced at runtime by the AJV validation in the `showRecommendation` step.
+ * enforced at runtime by the schema check at the end of `compileMachineFile`
+ * (`fsm-json-schema.ts`), which fails the compile.
  */
 export type FsmDraftAction = string | ActionObject;
 

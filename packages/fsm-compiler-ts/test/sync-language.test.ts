@@ -13,15 +13,50 @@ import {
 import { generateAll } from "../src/generate-all.ts";
 import type { FsmVersionReport } from "../src/types/index.ts";
 
+// The compiled fsm.json of: createMachine({ id: "m", initial: "Idle", states: {
+//   Idle: { on: { GO: [{ target: "Done", guard: "canGo", actions: ["save"] }] } },
+//   Done: { type: "final" } } })
+// Compiled, not hand-written, because every fsm.json read must match the schema.
+const GO = {
+  target: ["#m.Done"],
+  guard: "canGo",
+  actions: [{ type: "save" }],
+  source: "#m.Idle",
+  reenter: false,
+  eventType: "GO",
+};
+const leaf = (key: string, type: string, order: number, on = {}) => ({
+  id: `m.${key}`,
+  key,
+  type,
+  initial: { target: [], source: `#m.${key}`, actions: [], eventType: null },
+  history: false,
+  states: {},
+  on,
+  transitions: Object.values(on).flat(),
+  entry: [],
+  exit: [],
+  order,
+  invoke: [],
+  tags: [],
+});
 const FSM_JSON = {
   id: "m",
-  initial: "Idle",
+  key: "m",
+  type: "compound",
+  initial: { target: ["#m.Idle"], source: "#m", actions: [], eventType: null },
+  history: false,
   states: {
-    Idle: {
-      on: { GO: [{ target: "Done", guard: "canGo", actions: ["save"] }] },
-    },
-    Done: { type: "final" },
+    Idle: leaf("Idle", "atomic", 1, { GO: [GO] }),
+    Done: leaf("Done", "final", 2),
   },
+  on: {},
+  transitions: [],
+  entry: [],
+  exit: [],
+  order: -1,
+  invoke: [],
+  tags: [],
 };
 
 async function withProject(
@@ -221,7 +256,10 @@ Deno.test("generateAll single-file: a sync-language conflict is refused before a
     // A changed design, in another language.
     await Deno.writeTextFile(
       source,
-      JSON.stringify({ ...FSM_JSON, id: "m", initial: "Done" }),
+      JSON.stringify({
+        ...FSM_JSON,
+        initial: { ...FSM_JSON.initial, target: ["#m.Done"] },
+      }),
     );
     await assertRejects(
       () => generateAll({ ...opts, langs: ["python"], force: true }),
