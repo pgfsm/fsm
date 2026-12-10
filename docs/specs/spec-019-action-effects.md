@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                                                                                                                                                                                                                                                   |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Draft                                                                                                                                                                                                                                                                                                                   |
+| Status  | Accepted                                                                                                                                                                                                                                                                                                                |
 | Date    | 2026-12-07                                                                                                                                                                                                                                                                                                              |
 | Authors | Niraj, Claude (Opus 5.5)                                                                                                                                                                                                                                                                                                |
 | Issue   | #787                                                                                                                                                                                                                                                                                                                    |
@@ -282,9 +282,18 @@ envelope would have to be reverted, since 1.x reads `value_json` as the context.
 
 ## Implementation
 
-<!-- Filled in after acceptance: links to implementation issues and PRs. -->
+Accepted on 2026-12-11. Implementation issues, in dependency order:
 
-Expected issues (cut after acceptance): compiler refusal and stub templates
-(with #786); engine `applyEffects` and envelope check (#779 rescoped); archive
-`sendId`; proto 2.0 and both SDKs; conformance scenario. The SQL `macrostep_v2`
-(#777) doesn't run sync operations and is out of scope.
+1. #792: the schedule queue stores `sendId` and the archive cancels by it
+   (section 5). Can ship first.
+2. #779 (rescoped): the engine's `applyEffects` and the strict envelope check
+   (sections 2–4). Depends on #792.
+3. #793: executor protocol 2.0, the TypeScript and Python SDKs and the
+   in-process fsmlet (section 6). Ships together with #779.
+4. #794: action stub templates return the envelope, and `pgfsm add --force`
+   reports pre-envelope stubs (section 1). Depends on #793.
+5. #795: a conformance scenario that raises, schedules, replaces and cancels.
+   Depends on all of the above.
+
+The compiler's refusal of inline `raise`/`cancel` ships with #786 (PR #790). The
+SQL `macrostep_v2` (#777) doesn't run sync operations and is out of scope.
