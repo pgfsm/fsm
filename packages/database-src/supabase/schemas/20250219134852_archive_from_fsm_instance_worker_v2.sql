@@ -734,6 +734,13 @@ BEGIN
     END IF;
 
     -- 5a. Remove the cancelled scheduled events from the totals.
+    -- A removal names its event by `sendId` (SPEC-019, #792) or, from an
+    -- engine before SPEC-019, by `id`, the event name. An entry scheduled
+    -- with a `sendId` key (SPEC-019; NULL for a delayed raise without an id)
+    -- matches only on that sendId, so a raise without an id can't be
+    -- cancelled, as in XState. An entry without the key (scheduled before
+    -- #792, or by an engine before SPEC-019) matches on its event type, as
+    -- before, so pending `after` timers survive the upgrade.
     -- A = current_total_schedule_queue_data
     -- B = to_be_removed_schedule_queue_msg_ids
     -- C = confirmed_removed_schedule_queue_data (cancelled)  ( C = A intersect B )
@@ -749,13 +756,13 @@ BEGIN
             FOR i IN 0 .. jsonb_array_length(to_be_removed_schedule_queue_msg_ids)-1 LOOP
                 schedule_queue_message := to_be_removed_schedule_queue_msg_ids->i;
 
-                -- A cancel names the scheduled event (`id`, e.g.
-                -- xstate.after.1000.<state id>); an entry is what
-                -- send_event_to_fsm_queue_with_event_logs_v2 returned when it was
-                -- scheduled (#516).
-                IF (
-                    (schedule_queue_entry->'queue_data'->'eventData'->>'eventType')::text = (schedule_queue_message->>'id')::text
-                ) THEN
+                -- An entry is what send_event_to_fsm_queue_with_event_logs_v2
+                -- returned when it was scheduled (#516), plus its sendId (7a).
+                IF (CASE WHEN schedule_queue_entry ? 'sendId'
+                         THEN schedule_queue_entry->>'sendId'
+                         ELSE schedule_queue_entry->'queue_data'->'eventData'->>'eventType'
+                    END) = COALESCE(schedule_queue_message->>'sendId', schedule_queue_message->>'id')
+                THEN
                     remove_schedule := true;
 
                     EXIT;
@@ -776,9 +783,11 @@ BEGIN
             schedule_queue_message := to_be_removed_schedule_queue_msg_ids->i;
             confirmed_match_for_schedule := false;
             FOREACH schedule_queue_entry IN ARRAY confirmed_removed_schedule_queue_data LOOP
-                IF (
-                    (schedule_queue_entry->'queue_data'->'eventData'->>'eventType')::text = (schedule_queue_message->>'id')::text
-                ) THEN
+                IF (CASE WHEN schedule_queue_entry ? 'sendId'
+                         THEN schedule_queue_entry->>'sendId'
+                         ELSE schedule_queue_entry->'queue_data'->'eventData'->>'eventType'
+                    END) = COALESCE(schedule_queue_message->>'sendId', schedule_queue_message->>'id')
+                THEN
                     confirmed_match_for_schedule := true;
                     EXIT;
                 END IF;
@@ -894,6 +903,15 @@ BEGIN
                     input_event_output := '{}'::jsonb,
                     input_error_message := NULL
                 );
+                -- SPEC-019 (#792): keep the raise's sendId on its entry, next to
+                -- the event name, for 5a to cancel by. The key is kept even
+                -- when NULL (a raise without an id), which marks the entry as
+                -- one that matches on sendId only. An add without the key (an
+                -- engine before SPEC-019) stores none, and matches as before.
+                IF to_be_added_schedule_queue_data_entry ? 'sendId' THEN
+                    output_schedule_result := output_schedule_result
+                        || jsonb_build_object('sendId', to_be_added_schedule_queue_data_entry->'sendId');
+                END IF;
                 added_schedule_queue_data := array_append(added_schedule_queue_data, output_schedule_result);
                 new_total_schedule_queue_data := new_total_schedule_queue_data || output_schedule_result;
             END LOOP;

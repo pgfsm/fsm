@@ -1,5 +1,5 @@
 begin;
-select plan(91);
+select plan(96);
 
 select has_function('fsm_core', 'start_async_operation_for_worker_v2',
   ARRAY['text', 'text', 'jsonb', 'text', 'text', 'text', 'text', 'uuid', 'text', 'text'],
@@ -237,6 +237,100 @@ select results_eq(
        '"active"'::jsonb, '{"c": "z"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r $$,
   $$ values ('[]'::jsonb) $$,
   'processing the scheduled event itself drops its entry (#516)'
+);
+
+-- SPEC-019 (#792): a delayed raise keeps its sendId on its schedule entry,
+-- and a removal cancels by sendId. An entry without the key (scheduled before
+-- #792, or by an engine before SPEC-019) still matches on its event type.
+delete from fsm_core.fsm_instance where fsm_name = 'archSendIdFsm' and fsm_version = 'v1';
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
+values ('79207920-7920-7920-7920-792079207920'::uuid, 'archSendIdFsm', 'v1');
+select pgmq.create(queue_name := '79207920-7920-7920-7920-792079207920');
+
+-- 1. Three delayed raises: TICK with id t1, TOCK without an id, and an after
+--    timer from an engine before SPEC-019 (no sendId key).
+create temp table s792_m1 as select pgmq.send(queue_name := '79207920-7920-7920-7920-792079207920', msg := '{"step": 1}'::jsonb) as id;
+create temp table s792_1 as
+select r from fsm_core.archive_event_from_fsm_type_worker_v2(
+  '79207920-7920-7920-7920-792079207920', (select id from s792_m1),
+  NULL, NULL,
+  '[{"type": "raise", "sendId": "t1", "id": "TICK", "delay": 60000, "input": {"type": "TICK"}, "fsmType": "archSendIdFsm", "fsmVersion": "v1", "action_type": "entry"},
+    {"type": "raise", "sendId": null, "id": "TOCK", "delay": 60000, "input": {"type": "TOCK"}, "fsmType": "archSendIdFsm", "fsmVersion": "v1", "action_type": "entry"},
+    {"type": "xstate.raise", "id": "xstate.after.60000.m.a", "delay": 60000, "input": {"type": "xstate.after.60000.m.a"}, "fsmType": "archSendIdFsm", "fsmVersion": "v1", "action_type": "entry"}]'::jsonb, NULL, NULL, NULL,
+  '"active"'::jsonb, '{"a": "x"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r;
+select results_eq(
+  $$ select jsonb_path_query_array(r->'new_total_schedule_queue_data', '$[*].queue_data.eventData.eventType'),
+            jsonb_path_query_array(r->'new_total_schedule_queue_data', '$[*].sendId'),
+            (select count(*)::int from jsonb_array_elements(r->'new_total_schedule_queue_data') e where e ? 'sendId')
+     from s792_1 $$,
+  $$ values ('["TICK", "TOCK", "xstate.after.60000.m.a"]'::jsonb, '["t1", null]'::jsonb, 2) $$,
+  'a delayed raise keeps its sendId on its entry (null without an id); an add without the key stores none (#792)'
+);
+
+-- 2. An entry with a sendId matches on it only: not by its event name, and a
+--    raise without an id can't be cancelled. An unknown id is a no-op.
+create temp table s792_m2 as select pgmq.send(queue_name := '79207920-7920-7920-7920-792079207920', msg := '{"step": 2}'::jsonb) as id;
+create temp table s792_2 as
+select r from fsm_core.archive_event_from_fsm_type_worker_v2(
+  '79207920-7920-7920-7920-792079207920', (select id from s792_m2),
+  '[{"type": "cancel", "sendId": "TICK"}, {"type": "cancel", "sendId": "TOCK"},
+    {"type": "xstate.cancel", "id": "TOCK"}, {"type": "cancel", "sendId": "unknown"}]'::jsonb, NULL,
+  NULL, NULL, NULL, NULL,
+  '"active"'::jsonb, '{"a": "x"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r;
+select results_eq(
+  $$ select jsonb_path_query_array(r->'new_total_schedule_queue_data', '$[*].queue_data.eventData.eventType'),
+            jsonb_array_length(r->'confirmed_removed_schedule_queue_data_success'),
+            jsonb_array_length(r->'not_confirmed_removed_schedule_queue_data')
+     from s792_2 $$,
+  $$ values ('["TICK", "TOCK", "xstate.after.60000.m.a"]'::jsonb, 0, 4) $$,
+  'a removal doesn''t match a sendId entry by its event name, a raise without an id isn''t cancelled, and an unknown id is a no-op (#792)'
+);
+
+-- 3. Cancel by sendId; an entry without the key is still cancelled by its
+--    event type, here in the SPEC-019 form ({ sendId: <event type> }).
+create temp table s792_m3 as select pgmq.send(queue_name := '79207920-7920-7920-7920-792079207920', msg := '{"step": 3}'::jsonb) as id;
+create temp table s792_3 as
+select r from fsm_core.archive_event_from_fsm_type_worker_v2(
+  '79207920-7920-7920-7920-792079207920', (select id from s792_m3),
+  '[{"type": "cancel", "sendId": "t1"}, {"type": "cancel", "sendId": "xstate.after.60000.m.a"}]'::jsonb, NULL,
+  NULL, NULL, NULL, NULL,
+  '"active"'::jsonb, '{"a": "x"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r;
+select results_eq(
+  $$ select jsonb_path_query_array(r->'new_total_schedule_queue_data', '$[*].queue_data.eventData.eventType'),
+            jsonb_array_length(r->'confirmed_removed_schedule_queue_data_success'),
+            jsonb_array_length(r->'not_confirmed_removed_schedule_queue_data')
+     from s792_3 $$,
+  $$ values ('["TOCK"]'::jsonb, 2, 0) $$,
+  'cancel by sendId removes its entry, and an entry scheduled without one is cancelled by its event type (#792)'
+);
+select is(
+  (select queue_length::int from pgmq.metrics('79207920-7920-7920-7920-792079207920')),
+  1,
+  'the cancelled delayed messages are archived; only the raise without an id is left (#792)'
+);
+
+-- 4. A delayed raise reusing a pending id: the removal runs before the add,
+--    so only the new one is left.
+create temp table s792_m4 as select pgmq.send(queue_name := '79207920-7920-7920-7920-792079207920', msg := '{"step": 4}'::jsonb) as id;
+create temp table s792_4 as
+select r from fsm_core.archive_event_from_fsm_type_worker_v2(
+  '79207920-7920-7920-7920-792079207920', (select id from s792_m4),
+  NULL, NULL,
+  '[{"type": "raise", "sendId": "t2", "id": "LATE", "delay": 60000, "input": {"type": "LATE"}, "fsmType": "archSendIdFsm", "fsmVersion": "v1", "action_type": "entry"}]'::jsonb, NULL, NULL, NULL,
+  '"active"'::jsonb, '{"a": "x"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r;
+create temp table s792_m5 as select pgmq.send(queue_name := '79207920-7920-7920-7920-792079207920', msg := '{"step": 5}'::jsonb) as id;
+create temp table s792_5 as
+select r from fsm_core.archive_event_from_fsm_type_worker_v2(
+  '79207920-7920-7920-7920-792079207920', (select id from s792_m5),
+  '[{"type": "cancel", "sendId": "t2"}]'::jsonb, NULL,
+  '[{"type": "raise", "sendId": "t2", "id": "LATER", "delay": 60000, "input": {"type": "LATER"}, "fsmType": "archSendIdFsm", "fsmVersion": "v1", "action_type": "entry"}]'::jsonb, NULL, NULL, NULL,
+  '"active"'::jsonb, '{"a": "x"}'::jsonb, '{}'::jsonb, '{}'::jsonb) r;
+select results_eq(
+  $$ select jsonb_path_query_array(r->'new_total_schedule_queue_data', '$[*] ? (@.sendId == "t2").queue_data.eventData.eventType'),
+            jsonb_array_length(r->'confirmed_removed_schedule_queue_data_success')
+     from s792_5 $$,
+  $$ values ('["LATER"]'::jsonb, 1) $$,
+  'a removal and an add of the same sendId in one call leave only the new entry (#792)'
 );
 
 -- #523: invoking a child FSM creates a real child instance with its parent
