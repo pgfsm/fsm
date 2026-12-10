@@ -81,7 +81,7 @@ apart by position.
   refused); a pgfsm-specific reading of v5 built-ins that v6 removes; a second
   effects source to keep in step with #785's.
 
-### Option B — Named actions only; an action returns `{ context?, effects? }` (chosen)
+### Option B — Named actions only; an action returns `{ context, effects }` (chosen)
 
 The compiler refuses every inline built-in, `raise` and `cancel` included. User
 logic lives in named actions, and an action returns an envelope whose `effects`
@@ -134,22 +134,33 @@ XState.
 
 ### 2. The action result envelope
 
-An action returns one of:
+An action always returns both fields:
 
-| Return                         | Meaning                          |
-| ------------------------------ | -------------------------------- |
-| no value (`undefined`, `None`) | context unchanged, no effects    |
-| `{ context }`                  | new context, no effects          |
-| `{ effects: [...] }`           | context unchanged, these effects |
-| `{ context, effects: [...] }`  | both                             |
-| anything else                  | **error** (strict)               |
+```ts
+return { context: ctx, effects: [] }; // context only
+return { context: ctx, effects: [{ type: "raise", event: { type: "CHECK" } }] };
+```
 
-Strict: the value must be an object whose only keys are `context` and/or
-`effects`, and `effects` must be a list of valid effects. Anything else, a bare
-context from a stub written before this spec included, is a `SyncOperationError`
-naming the action and the keys it returned, and SPEC-014 applies (retry, then
-status `error`). The check is in `@pgfsm/fsm-engine`, so both fsmlets behave the
-same.
+| Return                        | Meaning                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `{ context, effects: [...] }` | the new context (or the same one) and these effects, `[]` for none |
+| anything else                 | **error** (strict)                                                 |
+
+Strict: the value must be an object with exactly the keys `context` and
+`effects`; `context` must be a JSON object and `effects` a list of valid
+effects. Anything else is a `SyncOperationError` naming the action and the keys
+it returned, and SPEC-014 applies (retry, then status `error`). That includes no
+value, a missing `context` or `effects`, an unknown key, and a bare context from
+a stub written before this spec. The check is in `@pgfsm/fsm-engine`, so both
+fsmlets behave the same.
+
+Why both fields are required, not optional: with an optional `context`, an
+action that meant to update the context but forgot to return it would silently
+leave it unchanged. Requiring both makes that a type error in the SDKs and a
+failed step at runtime, and leaves the engine one shape to check. The cost is
+returning the context (`ctx`, which the action already has) and `effects: []`
+from every action, and sending the whole context back over the executor socket
+on every call.
 
 ### 3. Effects (v1)
 
@@ -214,7 +225,7 @@ effects of one action in list order.
 ### 6. Protocol and SDKs
 
 - `sync_executor.proto` 2.0: `OPERATION_TYPE_ACTION`'s comment changes to "the
-  envelope `{ context?, effects? }`, or no value". No message changes:
+  envelope `{ context, effects }`, both required". No message changes:
   `value_json` carries the envelope.
 - The engine accepts executors with protocol major version 2 only.
 - `@pgfsm/sync-worker-sdk` and `pgfsm-sync-worker-sdk` export the envelope and
@@ -231,8 +242,8 @@ What gets harder:
   --force`
   reports action stubs that look pre-envelope (an advisory text check, like
   #771's report). Migration per stub: `return ctx` →
-  `return { context:
-  ctx }`.
+  `return { context: ctx, effects: [] }`; an action that returned nothing
+  returns `{ context: ctx, effects: [] }` too.
 - **Executors and fsmlet upgrade together.** An executor on protocol 1.x is
   rejected by a 2.0 engine (`REGISTRATION_PROBLEM_KIND_PROTOCOL_VERSION`), and
   vice versa. Release order: proto-sync, then both SDKs, then
@@ -259,9 +270,10 @@ envelope would have to be reverted, since 1.x reads `value_json` as the context.
       the same fsm.json as before.
 - [ ] Generated action stubs, in every language, return the envelope and
       type-check against their SDK.
-- [ ] An action returning no value, `{ context }`, `{ effects }` or both behaves
-      as in section 2; a bare context or an unknown key fails the step with an
-      error naming the action (SPEC-014 retry, then status `error`).
+- [ ] An action returning `{ context, effects }` behaves as in section 2; no
+      value, a missing `context` or `effects`, a bare context or an unknown key
+      fails the step with an error naming the action (SPEC-014 retry, then
+      status `error`).
 - [ ] An immediate raise from an entry action or a transition action is
       processed before the next external event, as in XState.
 - [ ] Immediate raises and `done.state` events from one microstep reach the
