@@ -1,4 +1,5 @@
 import { getLogger } from "@logtape/logtape";
+import { assertFsmJsonOnlyNamedReferences } from "./named-references.ts";
 import { fsmJsonDigest } from "@pgfsm/db";
 import type { Json } from "@pgfsm/db/database.types";
 import { writeOwnedFile } from "./write-policy.ts";
@@ -465,6 +466,7 @@ export async function generateSyncOperationLogicFromFsmJson(
   const fsmData: FsmMachineJson = JSON.parse(
     await Deno.readTextFile(fsmJsonPath),
   );
+  assertFsmJsonOnlyNamedReferences(fsmData, fsmJsonPath); // #786
   const tsFiles: string[] = [];
   const absFsmJsonPath = fsmJsonPath.startsWith("/")
     ? fsmJsonPath

@@ -1,16 +1,4 @@
-import { assign, createActor, createMachine, fromPromise, log } from "xstate";
-
-async function delay(ms: number, errorProbability: number = 0): Promise<void> {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      if (Math.random() < errorProbability) {
-        reject({ type: "ServiceNotAvailable" });
-      } else {
-        resolve();
-      }
-    }, ms);
-  });
-}
+import { createMachine, log } from "xstate";
 
 // https://github.com/serverlessworkflow/specification/blob/main/examples/README.md#car-vitals-checks
 export const workflow = createMachine(
@@ -31,9 +19,7 @@ export const workflow = createMachine(
           asyncOperationVersion: "v01",
           src: "vitalsWorkflow",
           onDone: {
-            actions: ({ event }) => {
-              console.log("Done with vitals check", event.output);
-            },
+            actions: { type: "logVitalsCheckDone" },
             target: "CheckContinueVitalChecks",
           },
         },
@@ -47,7 +33,7 @@ export const workflow = createMachine(
     on: {
       CarTurnedOffEvent: {
         description: "",
-        actions: log("Car turned off"),
+        actions: { type: "logCarTurnedOff" },
         target: ".WhenCarIsOn",
       },
     },
@@ -55,6 +41,15 @@ export const workflow = createMachine(
   {
     actors: {
       vitalsWorkflow: "vitalsWorkflow",
+    },
+    // Named (#786): fsm.json holds only names, so inline actions would be
+    // dropped. pgfsm runs these names as sync-operation stubs; XState runs
+    // these implementations.
+    actions: {
+      logVitalsCheckDone: ({ event }) => {
+        console.log("Done with vitals check", event.output);
+      },
+      logCarTurnedOff: log("Car turned off"),
     },
   },
 );
