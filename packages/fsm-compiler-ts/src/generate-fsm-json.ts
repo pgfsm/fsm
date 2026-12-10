@@ -13,6 +13,10 @@ import {
   RAISE_CANCEL,
 } from "./util.ts";
 import { ensureImportMapResolution } from "./import-resolution.ts";
+import {
+  assertFsmJsonOnlyNamedReferences,
+  assertOnlyNamedReferences,
+} from "./named-references.ts";
 import type { AnyStateNodeDefinition } from "xstate";
 import type {
   ActionObject,
@@ -677,6 +681,11 @@ async function compileMachineFile(
     );
   }
 
+  // step 0 — #786: guards and actions must be named references; toJSON()
+  // silently drops anything else (higher-order guards, stateIn, inline
+  // built-in actions and functions). Throws before anything is written.
+  assertOnlyNamedReferences(machineConfig.config);
+
   // step 1 — export raw XState JSON (written as xstate-fsm.json)
   const xstateFsmJSON: AnyStateNodeDefinition = machineConfig.toJSON();
 
@@ -949,6 +958,8 @@ export async function copyFsmJsonIntoFsmDir(
   } catch (err) {
     throw new Error(`${fsmJsonPath} is not valid JSON`, { cause: err });
   }
+  // #786: an fsm.json given as input skips the machine.ts check.
+  assertFsmJsonOnlyNamedReferences(parsed, fsmJsonPath);
   if (sourceReal === targetReal) {
     await beforeWrite?.(parsed);
     return targetPath;
