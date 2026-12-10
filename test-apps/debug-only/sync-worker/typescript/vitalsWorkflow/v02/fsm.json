@@ -34,7 +34,8 @@
             ],
             "source": "#vitalscheck.CheckVitals",
             "reenter": false,
-            "eventType": "xstate.done.actor.0.vitalscheck.CheckVitals"
+            "eventType": "xstate.done.actor.0.vitalscheck.CheckVitals",
+            "target": []
           }
         ],
         "xstate.done.actor.1.vitalscheck.CheckVitals": [
@@ -46,7 +47,8 @@
             ],
             "source": "#vitalscheck.CheckVitals",
             "reenter": false,
-            "eventType": "xstate.done.actor.1.vitalscheck.CheckVitals"
+            "eventType": "xstate.done.actor.1.vitalscheck.CheckVitals",
+            "target": []
           }
         ],
         "xstate.done.actor.2.vitalscheck.CheckVitals": [
@@ -58,7 +60,8 @@
             ],
             "source": "#vitalscheck.CheckVitals",
             "reenter": false,
-            "eventType": "xstate.done.actor.2.vitalscheck.CheckVitals"
+            "eventType": "xstate.done.actor.2.vitalscheck.CheckVitals",
+            "target": []
           }
         ],
         "xstate.done.actor.3.vitalscheck.CheckVitals": [
@@ -70,7 +73,8 @@
             ],
             "source": "#vitalscheck.CheckVitals",
             "reenter": false,
-            "eventType": "xstate.done.actor.3.vitalscheck.CheckVitals"
+            "eventType": "xstate.done.actor.3.vitalscheck.CheckVitals",
+            "target": []
           }
         ]
       },
@@ -83,7 +87,8 @@
           ],
           "source": "#vitalscheck.CheckVitals",
           "reenter": false,
-          "eventType": "xstate.done.actor.0.vitalscheck.CheckVitals"
+          "eventType": "xstate.done.actor.0.vitalscheck.CheckVitals",
+          "target": []
         },
         {
           "actions": [
@@ -93,7 +98,8 @@
           ],
           "source": "#vitalscheck.CheckVitals",
           "reenter": false,
-          "eventType": "xstate.done.actor.1.vitalscheck.CheckVitals"
+          "eventType": "xstate.done.actor.1.vitalscheck.CheckVitals",
+          "target": []
         },
         {
           "actions": [
@@ -103,7 +109,8 @@
           ],
           "source": "#vitalscheck.CheckVitals",
           "reenter": false,
-          "eventType": "xstate.done.actor.2.vitalscheck.CheckVitals"
+          "eventType": "xstate.done.actor.2.vitalscheck.CheckVitals",
+          "target": []
         },
         {
           "actions": [
@@ -113,7 +120,8 @@
           ],
           "source": "#vitalscheck.CheckVitals",
           "reenter": false,
-          "eventType": "xstate.done.actor.3.vitalscheck.CheckVitals"
+          "eventType": "xstate.done.actor.3.vitalscheck.CheckVitals",
+          "target": []
         }
       ],
       "entry": [],

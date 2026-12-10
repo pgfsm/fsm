@@ -109,7 +109,7 @@ OPTIONS
   --overwrite <mode>                   all (default) rewrites every file; generated-only keeps existing scaffolded files — action/guard/delay and actor stubs, per-actor go.mod, the TS/Python/Rust worker entry files and their deno.json/pyproject.toml/Cargo.toml, .gitignore — and reports stub exports they're missing. Registries, manifests, fsm.json and the Go worker module are always rewritten
   --force                              Overwrite {cwd}/fsm/<fsmName>/<fsmVersion>/fsm.json even when it belongs to a different machine id (generate-fsm-json/generate-all single-file mode only)
   --include-workers                    Also remove each FSM version's {cwd}/sync-worker/typescript/<fsmName>/<fsmVersion>/ and {cwd}/async-worker/<lang>/<fsmName>/<fsmVersion>/ folders, including implemented stubs (delete only)
-  -r, --show-recommendation           Validate generated fsm.json against schema and show errors (generate-fsm-json/generate-all only)
+  -r, --show-recommendation           Deprecated, ignored: every fsm.json is now checked against the schema, and a mismatch fails the command
   -s, --skip-dirs <dirs>              Comma-separated list of subdirectory names to skip
   -d, --db-url <url>                  PostgreSQL connection string (overrides DATABASE_URL env var)
   -v, --version                       Print @pgfsm/compiler's version and exit

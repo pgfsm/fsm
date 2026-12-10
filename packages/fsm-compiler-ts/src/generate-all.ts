@@ -53,10 +53,7 @@ export interface GenerateAllOptions extends WritePolicyOptions {
   fsmVersion?: string;
   /** Subdirectory names to skip while walking a plugin-root folder. */
   skipDirs?: string[];
-  /**
-   * Validates generated fsm.json against the machine schema and logs issues.
-   * Only applies to the generate-fsm-json step.
-   */
+  /** @deprecated Ignored: the fsm.json schema check now always runs, and fails the compile. */
   showRecommendation?: boolean;
   /**
    * The sync language for FSM versions not generated yet: at most one (an FSM
