@@ -49,9 +49,12 @@ absolute path — not `./fsm`) and must **not** end with `/`.
   `(machine)` id all match). There is no `--output`.
 
 Other flags: `-s`/`--skip-dirs` (comma-separated FSM names to skip, directory
-mode only), `-r`/`--show-recommendation` (also validates the generated
-`fsm.json` against the FSM JSON schema and logs any errors — doesn't change
-what's written).
+mode only). `-r`/`--show-recommendation` is deprecated and ignored: every
+`fsm.json` the compiler writes or reads (a compiled `machine.ts`, or a `.json`
+given as input) is checked against the FSM JSON schema, and a mismatch fails the
+command before anything is written. A raw `xstate-fsm.json` (the
+`machine.toJSON()` output) is not an `fsm.json` and is refused; pass the
+`fsm.json` next to it, or the `machine.ts`.
 
 **Output** — per version folder (in place in directory mode;
 `{cwd}/fsm/<fsmName>/<fsmVersion>/` for a single `.ts` file):
@@ -305,8 +308,8 @@ require `-N`/`--fsm-name` and `-V`/`--fsm-version`, like the standalone
 commands' single-`fsm.json` mode. They are never guessed from the file's parent
 folders: `-f a/fsm.json` would otherwise silently become `<cwd's name>/a`.
 
-`-s`/`--skip-dirs`, `-r`/`--show-recommendation` (step 1), and `-l`/`--lang`
-(step 3) all apply, same as the individual commands.
+`-s`/`--skip-dirs` and `-l`/`--lang` (step 3) apply, same as the individual
+commands (`-r`/`--show-recommendation` is accepted but ignored).
 
 ```bash
 cd apps/fsm-core-example

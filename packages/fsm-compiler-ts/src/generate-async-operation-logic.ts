@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { assertFsmJsonOnlyNamedReferences } from "./named-references.ts";
+import { assertValidFsmJsonInput } from "./fsm-json-schema.ts";
 import { table } from "@pgfsm/logging";
 import { extractFsmPluginRefs } from "./util.ts";
 import {
@@ -444,7 +444,7 @@ export async function generateAsyncOperationLogicFromFsmJson(
   const fsmData: FsmMachineJson = JSON.parse(
     await Deno.readTextFile(fsmJsonPath),
   );
-  assertFsmJsonOnlyNamedReferences(fsmData, fsmJsonPath); // #786
+  assertValidFsmJsonInput(fsmData, fsmJsonPath); // schema + #786
   const tsFiles: string[] = [];
   const rustFiles: string[] = [];
   const goFiles: string[] = [];

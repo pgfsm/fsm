@@ -1,6 +1,6 @@
 import { getLogger } from "@logtape/logtape";
 import { relative } from "@std/path/posix";
-import { assertFsmJsonOnlyNamedReferences } from "./named-references.ts";
+import { assertValidFsmJsonInput } from "./fsm-json-schema.ts";
 import {
   DELAY_ACTION_NAME_PREFIX,
   DenoCommand,
@@ -1799,7 +1799,7 @@ export async function eachVersionedFsmFolder(
         const fsmData: FsmMachineJson = JSON.parse(
           await Deno.readTextFile(fsmJsonPath),
         );
-        assertFsmJsonOnlyNamedReferences(fsmData, fsmJsonPath); // #786
+        assertValidFsmJsonInput(fsmData, fsmJsonPath); // schema + #786
         await handler(versionFolderPath, fsmData);
       } catch (err) {
         if (err instanceof Deno.errors.NotFound) {

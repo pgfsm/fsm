@@ -393,13 +393,15 @@ Deno.test({
   fn: async () => {
     const dir = await makeWorkspaceTempDir("named-references-json");
     try {
-      await Deno.writeTextFile(
-        `${dir}/in.json`,
-        JSON.stringify({
-          id: "m",
-          states: { a: { entry: [{ type: "xstate.assign" }] } },
-        }),
+      // A schema-valid fsm.json (the schema runs first) with an inline
+      // assign left behind by toJSON().
+      const fsmJson = JSON.parse(
+        await Deno.readTextFile(
+          "apps/fsm-core-example/fsm/carVitals/v01/fsm.json",
+        ),
       );
+      fsmJson.states.WhenCarIsOn.entry = [{ type: "xstate.assign" }];
+      await Deno.writeTextFile(`${dir}/in.json`, JSON.stringify(fsmJson));
       const err = await assertRejects(
         () =>
           copyFsmJsonIntoFsmDir({
@@ -409,7 +411,7 @@ Deno.test({
             writeRootAbsPath: dir,
           }),
         Error,
-        "a, entry: action assign(...)",
+        "WhenCarIsOn, entry: action assign(...)",
       );
       assertStringIncludes(err.message, `${dir}/in.json has guards or actions`);
       await assertRejects(() => Deno.stat(`${dir}/fsm`));

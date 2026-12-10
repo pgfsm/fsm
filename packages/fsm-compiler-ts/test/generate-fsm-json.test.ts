@@ -289,12 +289,11 @@ Deno.test("generateFsmJSONFromFolders - showRecommendation=false produces no rec
   await generateFsmJSONFromFolders(FSM_FOLDER, [], false);
 });
 
-Deno.test("generateFsmJSONFromFolders - showRecommendation=true runs AJV validation without throwing", async () => {
-  // Should complete without throwing even if schema issues exist
+Deno.test("generateFsmJSONFromFolders - showRecommendation=true is deprecated and ignored (the schema check always runs)", async () => {
   await generateFsmJSONFromFolders(FSM_FOLDER, [], true);
 });
 
-Deno.test("generateFsmJSONFromFolders - showRecommendation=true on vitalsWorkflow (shared) runs AJV validation without throwing", async () => {
+Deno.test("generateFsmJSONFromFolders - showRecommendation=true on vitalsWorkflow (shared) compiles (targetless onDone gets target: [])", async () => {
   await generateFsmJSONFromFolders(
     FSM_FOLDER,
     SHARED_FSM_SKIP_DIRS,

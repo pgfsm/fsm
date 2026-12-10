@@ -983,3 +983,25 @@ in the emitted JS — but dnt's build still resolves and copies the source
 `.ts`/emits a `.d.ts` for it into `dist/{esm,script}/database-src/generated/`,
 self-contained inside the published package. Verified working as of this note;
 if the build ever fails type-checking that file, that's the first place to look.
+
+## fsm.json checks: named references (#786) and the schema
+
+- **`machine.ts`:** `compileMachineFile` step 0, `assertOnlyNamedReferences`
+  (`named-references.ts`), refuses guards and actions `toJSON()` would drop
+  (higher-order guards, `stateIn`, inline built-ins, inline functions), from the
+  raw `machine.config`. Step 8, `addMissingTargets`, writes `target: []` on
+  targetless transitions (`onDone: { actions }`): `toJSON()` leaves `target`
+  out, the schema requires it, and the database loads a missing target and `[]`
+  the same way. Step 9, `assertFsmJsonMatchesSchema` (`fsm-json-schema.ts`),
+  fails the compile when the result doesn't match `fsm.machine.schema.v3.json`.
+  Both throw before anything is written.
+- **A `.json` input** skips compiling, so `assertValidFsmJsonInput` runs the
+  schema and then `assertFsmJsonOnlyNamedReferences` (what `toJSON()` left
+  behind: `null`, `{ "type": "" }`, `xstate.*` other than the `after` pair) in
+  `copyFsmJsonIntoFsmDir`, both `…FromFsmJson` functions and the folder walker
+  in `operation-logic-scaffold.ts`. A raw `xstate-fsm.json` fails the schema,
+  with a hint to pass the fsm.json or the machine.ts. A dropped guard leaves no
+  trace in JSON, so only the `machine.ts` check catches it.
+- `-r`/`--show-recommendation` and `showRecommendation` are deprecated no-ops.
+  Test fixtures that write an fsm.json by hand must be schema-valid (compile the
+  machine and copy the result, as `sync-language.test.ts` does).
