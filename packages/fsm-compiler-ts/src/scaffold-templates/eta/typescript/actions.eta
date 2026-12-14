@@ -12,7 +12,7 @@ export function <%~ it.fnName %>(
   event: any,
   params: any,
   meta: SyncOperationMeta,
-): any {
+): ActionResult {
   // <%~ it.todo %>
   return { context, effects: [] };
 }

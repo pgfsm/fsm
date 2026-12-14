@@ -102,7 +102,8 @@ export function formatReport(report: WriteReport, root: string): string {
 /**
  * `add`'s findings per regenerated version (#771): whether its definition
  * changed (a loaded version can't change, SPEC-006), stubs it no longer
- * uses, and TypeScript stubs still on the pre-SPEC-018 signature.
+ * uses, TypeScript stubs still on the pre-SPEC-018 signature, and action
+ * stubs that don't return SPEC-019's `{ context, effects }` (#794).
  */
 function formatVersionReports(versions: VersionReport[]): string[] {
   const lines: string[] = [];
@@ -130,6 +131,13 @@ function formatVersionReports(versions: VersionReport[]): string[] {
         "",
         `${id}: ${v.oldSignatureStubs.length} TypeScript sync stub(s) use the pre-SPEC-018 signature, whose arguments neither a sync executor nor @pgfsm/sync-worker 0.8+ passes. Rewrite each as (context, event, params, meta), importing SyncOperationMeta from the version's sync-operation-registry.generated.ts:`,
         ...v.oldSignatureStubs.map((s) => `  ${s}`),
+      );
+    }
+    if (v.preEnvelopeStubs.length > 0) {
+      lines.push(
+        "",
+        `${id}: ${v.preEnvelopeStubs.length} action stub(s) don't mention effects, so they probably still return a bare context. Since SPEC-019 an action returns { context, effects } and anything else fails the step. Change \`return ctx\` to \`return { context: ctx, effects: [] }\` (Python: \`return {"context": ctx, "effects": []}\`):`,
+        ...v.preEnvelopeStubs.map((s) => `  ${s}`),
       );
     }
   }

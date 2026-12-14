@@ -162,10 +162,24 @@ arrays. The compiler resolves each name against
 { "type": "myActionName" }
 ```
 
-Special built-in actions (not resolved against user code):
+Only named actions: the compiler refuses inline built-ins (`raise`, `cancel`,
+`assign`, ...) and inline functions (#786). An action's implementation returns
+`{ context, effects }` (SPEC-019): the context after it, and its effects, `[]`
+for none:
 
-- `xstate.raise` — raise an internal event
-- `xstate.cancel` — cancel a delayed event
+- `{ "type": "raise", "event": { "type": "CHECK" } }` raises an internal event
+  now;
+- with `"delay": <ms>` (and optionally `"id": "<sendId>"`) it's scheduled; a
+  later raise under the same `id` replaces it;
+- `{ "type": "cancel", "sendId": "<sendId>" }` cancels a pending one.
+
+The only `xstate.raise` / `xstate.cancel` actions in an fsm.json are the pair
+XState generates for an `after` delay; they aren't resolved against user code.
+
+**In Stately or under XState's `createActor`, an action's effects never
+happen:** XState ignores what an action returns. A simulation there won't raise
+or schedule anything an action asks for. For a timer that belongs to a state,
+prefer `after`: XState runs it in a simulation and here alike.
 
 ## Guards
 

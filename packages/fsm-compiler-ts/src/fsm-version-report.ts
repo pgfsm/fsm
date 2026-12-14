@@ -11,6 +11,7 @@ import {
   ASYNC_WORKER_DIR_NAME,
   operationFileBaseName,
   operationFileExtension,
+  stubReturnsActionEnvelope,
   stubTakesSpec018Signature,
   SUPPORTED_OPERATION_LANGS,
 } from "./operation-logic-scaffold.ts";
@@ -117,8 +118,10 @@ async function subdirectories(dir: string): Promise<string[]> {
 
 /**
  * After a version is generated: its stubs whose operation the fsm.json no
- * longer has, and its TypeScript sync stubs on the pre-SPEC-018 signature
- * (#771). Reads only; nothing is deleted or rewritten.
+ * longer has, its TypeScript sync stubs on the pre-SPEC-018 signature
+ * (#771), and its action stubs that don't return SPEC-019's
+ * `{ context, effects }` (#794). Reads only; nothing is deleted or
+ * rewritten.
  */
 export async function inspectFsmVersionStubs(
   writeRootAbsPath: string,
@@ -126,9 +129,15 @@ export async function inspectFsmVersionStubs(
   fsmVersion: string,
   fsmData: FsmMachineJson,
   syncLang: OperationLang,
-): Promise<Pick<FsmVersionReport, "unusedStubs" | "oldSignatureStubs">> {
+): Promise<
+  Pick<
+    FsmVersionReport,
+    "unusedStubs" | "oldSignatureStubs" | "preEnvelopeStubs"
+  >
+> {
   const unusedStubs: string[] = [];
   const oldSignatureStubs: string[] = [];
+  const preEnvelopeStubs: string[] = [];
   const subPath = `${fsmName}/${fsmVersion}`;
 
   const syncDir = `${SYNC_WORKER_DIR_NAME}/${syncLang}/${subPath}`;
@@ -144,11 +153,20 @@ export async function inspectFsmVersionStubs(
       const stub = `${syncDir}/${kind}/${base}/${base}.${ext}`;
       if (!wanted.has(base)) {
         unusedStubs.push(stub);
-      } else if (
-        syncLang === "typescript" &&
-        !await stubTakesSpec018Signature(`${writeRootAbsPath}/${stub}`)
+        continue;
+      }
+      const path = `${writeRootAbsPath}/${stub}`;
+      if (
+        syncLang === "typescript" && !await stubTakesSpec018Signature(path)
       ) {
         oldSignatureStubs.push(stub);
+      }
+      if (
+        kind === "actions" &&
+        (syncLang === "typescript" || syncLang === "python") &&
+        !await stubReturnsActionEnvelope(path)
+      ) {
+        preEnvelopeStubs.push(stub);
       }
     }
   }
@@ -171,5 +189,5 @@ export async function inspectFsmVersionStubs(
       }
     }
   }
-  return { unusedStubs, oldSignatureStubs };
+  return { unusedStubs, oldSignatureStubs, preEnvelopeStubs };
 }
