@@ -9,5 +9,11 @@ export function logStep(
   params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...context, log: [...(context?.log ?? []), params?.tag ?? null] };
+  return {
+    context: {
+      ...context,
+      log: [...(context?.log ?? []), params?.tag ?? null],
+    },
+    effects: [],
+  };
 }

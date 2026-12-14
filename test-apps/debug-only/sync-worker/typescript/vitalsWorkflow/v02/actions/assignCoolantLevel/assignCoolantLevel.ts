@@ -8,4 +8,5 @@ export function assignCoolantLevel(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

@@ -9,5 +9,11 @@ export function saveFixed(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...(context ?? {}), fixed: event?.eventPayload?.received ?? null };
+  return {
+    context: {
+      ...(context ?? {}),
+      fixed: event?.eventPayload?.received ?? null,
+    },
+    effects: [],
+  };
 }

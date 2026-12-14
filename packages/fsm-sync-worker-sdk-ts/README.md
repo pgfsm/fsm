@@ -49,7 +49,7 @@ Every operation type is called with the same arguments:
 
 | Type     | Return                                                                  |
 | -------- | ----------------------------------------------------------------------- |
-| `action` | the new context, or `undefined` to keep it                              |
+| `action` | `{ context, effects }`, both required (see below)                       |
 | `guard`  | a boolean                                                               |
 | `delay`  | milliseconds, or `undefined` for no delay                               |
 | `input`  | the invoked actor's or child FSM's input (JSON)                         |
@@ -58,6 +58,33 @@ Every operation type is called with the same arguments:
 Values must be JSON. A throw fails the step and is retried under SPEC-014;
 `meta.attempt` is the attempt number, from 1. A handler that runs past the
 gateway's deadline (10 s by default) fails that attempt.
+
+### Actions return `{ context, effects }` (SPEC-019, protocol 2.0)
+
+An action returns the context after it (the same one to keep it) and its
+effects, `[]` for none. Anything else, `undefined` or a bare context included,
+fails the step (retried under SPEC-014). The types are exported as
+`ActionResult` and `Effect`:
+
+```ts
+import type { ActionResult } from "@pgfsm/sync-worker-sdk";
+
+export function check(context, event, params, meta): ActionResult {
+  return {
+    context: { ...context, checking: true },
+    effects: [
+      { type: "raise", event: { type: "CHECK", n: 1 } }, // next, before external events
+      { type: "raise", event: { type: "TIMEOUT" }, delay: 5000, id: "timeout" },
+      { type: "cancel", sendId: "retry" }, // a pending delayed raise
+    ],
+  };
+}
+```
+
+A delayed raise is scheduled in whole seconds; a raise reusing a pending `id`
+replaces it. **Breaking in 2.0:** an action returning a context (`return ctx`)
+becomes `return { context: ctx, effects: [] }`, and this SDK speaks protocol
+2.0, so it needs a `@pgfsm/sync-worker-gateway` that speaks 2.0 too.
 
 Unlike `@pgfsm/sync-worker`'s in-process handlers, there's no `meta.deps`
 (database access) and no pgmq message: do I/O in invoked actors.

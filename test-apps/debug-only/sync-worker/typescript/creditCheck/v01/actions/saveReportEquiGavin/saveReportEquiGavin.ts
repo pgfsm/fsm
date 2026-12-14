@@ -8,4 +8,5 @@ export function saveReportEquiGavin(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

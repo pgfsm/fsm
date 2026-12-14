@@ -6,4 +6,4 @@ import asyncio
 async def slowAction(context, event, params, meta):
     # 600 ms: within the executors' deadline, long enough to kill one mid-call.
     await asyncio.sleep(0.6)
-    return {**context, "slow": True}
+    return {"context": {**context, "slow": True}, "effects": []}

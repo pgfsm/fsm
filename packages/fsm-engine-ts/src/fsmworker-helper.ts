@@ -26,6 +26,11 @@ import {
 import { delayedEventType, resolveRaiseDelay } from "./delays.ts";
 import { invokeWithInput, isJsonValue } from "./invoke-input.ts";
 import { callSyncOperation } from "./sync-operation-error.ts";
+import {
+  type ActionResult,
+  MacrostepEffects,
+  parseActionResult,
+} from "./effects.ts";
 
 import { microstep, selectAllTransitions } from "@pgfsm/db";
 
@@ -107,7 +112,7 @@ export async function runActionImplementation(
   operations: SyncOperations,
   current_context: Json,
   step: StepCallInfo,
-): Promise<Json> {
+): Promise<ActionResult> {
   actionsLogger.info("Running {kind} action: {action}", {
     kind: actionKind,
     action,
@@ -115,16 +120,26 @@ export async function runActionImplementation(
   const actionName = String(action.type || action.action_type || action.name);
   // A missing implementation is skipped, as XState does. One that throws
   // fails the step (SPEC-014): the worker retries it, then sets status error.
-  if (!operations.has("action", actionName)) return current_context;
-  const result = await callOperation(
-    operations,
-    step,
+  if (!operations.has("action", actionName)) {
+    return { context: current_context, effects: [] };
+  }
+  // SPEC-019: an action returns { context, effects }. Anything else fails the
+  // step like a throw (SyncOperationError, retried under SPEC-014), so the
+  // check runs inside the call.
+  return await callSyncOperation(
     "action",
     actionName,
-    current_context,
-    action.params || {},
+    async () =>
+      parseActionResult(
+        await operations.call({
+          ...step,
+          type: "action",
+          name: actionName,
+          context: current_context,
+          params: (action.params || {}) as Json,
+        }),
+      ),
   );
-  return typeof result !== "undefined" ? result as Json : current_context;
 }
 
 // Main function to process a message for a given queue
@@ -187,10 +202,12 @@ export async function macrostepV2(
   const total_async_operation_queue_data =
     (fsmInstanceRow?.total_async_operation_queue_data || []) as Json[];
 
-  let remove_schedule_queue_msg_ids_xstate = [] as Json[];
   const remove_async_operation_queue_msg_ids_xstate = [] as Json[];
-  const new_schedule_queue_data = [] as Json[];
   const new_async_operation_queue_data = [] as Json[];
+  // Every action's effects, and the `after` pair, in the order they ran
+  // (SPEC-019): the internal queue's raises and the schedule queue's adds and
+  // removals.
+  const effects = new MacrostepEffects(fsmName, String(fsmVersion));
 
   // XState's transition selection (#510): from each active leaf, deepest
   // first, the first candidate whose guard passes, at most one per region.
@@ -277,31 +294,32 @@ export async function macrostepV2(
       // find actions implementations and execute fn
       // do comapre based on type or action_type
       // example  // type === xstate.raise or action_type === raise
-      if (action.type === "xstate.raise") { // TODO: update action_type
-        remove_schedule_queue_msg_ids_xstate.push(action);
+      if (action.type === "xstate.raise") {
+        // XState only generates the `after` raise in entry; the compiler
+        // refuses a raise written by hand (#786).
+        logger.warn("Ignoring xstate.raise among exit actions: {action}", {
+          action,
+        });
       } else if (action.type === "xstate.cancel") {
         // An `after` timer of the state being exited: cancel its scheduled
-        // event by name (`xstate.after.<key>.<state id>`), so it can't fire
-        // after the state is gone (#516).
+        // event, whose sendId is its event name (`xstate.after.<key>.<state
+        // id>`), so it can't fire after the state is gone (#516, SPEC-019).
         const eventType = delayedEventType(action);
-        if (eventType) {
-          remove_schedule_queue_msg_ids_xstate.push({
-            ...action,
-            id: eventType,
-          });
-        }
+        if (eventType) effects.cancel(eventType);
       } else if (action.type === "xstate.invoke") { //
         // this is equivalent to xstate.stopChild from worker-helper.ts
         remove_async_operation_queue_msg_ids_xstate.push(action);
       } else {
         // fsm events - try to execute implementation from actionsModule
-        current_context = await runActionImplementation(
+        const result = await runActionImplementation(
           "exit",
           action,
           operations,
           current_context,
           step,
         );
+        current_context = result.context;
+        effects.apply(result.effects, { phase: "exit" }, "exit");
       }
     }
   };
@@ -310,13 +328,15 @@ export async function macrostepV2(
   for (const action of transition_actions) {
     // find actions implementations and execute fn
     // action_type === invoke or type === xstate.invoke
-    current_context = await runActionImplementation(
+    const result = await runActionImplementation(
       "transition",
       action,
       operations,
       current_context,
       step,
     );
+    current_context = result.context;
+    effects.apply(result.effects, { phase: "transition" }, "transition");
   }
 
   // Entry, invoke and initial actions in XState's order: microstep_v2 returns
@@ -415,12 +435,14 @@ export async function macrostepV2(
           { eventType },
         );
       }
-      // update macroSaveFnPayload for new schedule queue data: the archive
-      // sends `id` (the event name) to this instance's queue after `delay` ms.
-      new_schedule_queue_data.push({
+      // The archive sends `id` (the event name) to this instance's queue
+      // after `delay` ms. Its sendId is the event name too, so the exit's
+      // cancel, or entering the state again, finds it (SPEC-019).
+      effects.scheduleRaise({
         ...action,
         "type": action.type,
         "id": eventType,
+        "sendId": eventType,
         "delay": delay ?? 0,
         "input": { type: eventType },
         "fsmType": action.parentFsmName,
@@ -461,13 +483,22 @@ export async function macrostepV2(
       new_async_operation_queue_data.push({ ...invoke, "type": action.type });
     } else {
       // fsm events - try to execute implementation from actionsModule
-      current_context = await runActionImplementation(
-        action.action_type === "initial" ? "initial" : "entry",
+      const kind = action.action_type === "initial" ? "initial" : "entry";
+      const result = await runActionImplementation(
+        kind,
         action,
         operations,
         current_context,
         step,
       );
+      current_context = result.context;
+      const fsmOrder = (action as { fsm_order?: unknown }).fsm_order;
+      effects.apply(result.effects, {
+        phase: "entry",
+        fsmOrder: typeof fsmOrder === "number"
+          ? fsmOrder
+          : Number.MAX_SAFE_INTEGER,
+      }, kind);
     }
   }
 
@@ -491,23 +522,12 @@ export async function macrostepV2(
     );
   }
 
-  // remove msg.message?.type from remove_schedule_queue_msg_ids_xstate because msg.message?.type will be removed from current queue it self in step 6 of save micro fn
-  remove_schedule_queue_msg_ids_xstate = remove_schedule_queue_msg_ids_xstate
-    .filter((item) =>
-      item !==
-        (msg.message as unknown as FsmQueueMessage)?.eventData?.eventPayload
-    );
-
-  // get both removed and new_total_schedule_queue_data
-  // const [new_total_schedule_queue_data, remove_schedule_queue_msg_ids] = splitByEventTypes(total_schedule_queue_data, remove_schedule_queue_msg_ids_xstate);
-
-  // macroSaveFnPayload.to_be_removed_schedule_queue_msg_ids = remove_schedule_queue_msg_ids;
-  // macroSaveFnPayload.input_total_schedule_queue_data = new_total_schedule_queue_data;
-  // macroSaveFnPayload.to_be_added_schedule_queue_data = new_schedule_queue_data;
-
-  macroSaveFnPayload.to_be_removed_schedule_queue_msg_ids =
-    remove_schedule_queue_msg_ids_xstate;
-  macroSaveFnPayload.to_be_added_schedule_queue_data = new_schedule_queue_data;
+  // The schedule queue: removals by sendId, then adds (the archive runs them
+  // in that order). The scheduled event being processed now, if any, is
+  // dropped by the archive itself (#516).
+  macroSaveFnPayload.to_be_removed_schedule_queue_msg_ids = effects
+    .scheduleRemovals();
+  macroSaveFnPayload.to_be_added_schedule_queue_data = effects.scheduleAdds();
   macroSaveFnPayload.input_total_schedule_queue_data =
     total_schedule_queue_data;
 
@@ -556,10 +576,13 @@ export async function macrostepV2(
   macroSaveFnPayload.fsm_instance_data_save_fsm_xstate_state =
     microstepResult?.updated_state_value ?? null;
 
-  // The done.state events this microstep raised go to the archive, which puts
-  // them on the instance's internal event queue (SPEC-010, #519), each with
-  // its final state's output as eventPayload (#781).
-  macroSaveFnPayload.raised_events = raisedOutputs.events();
+  // The done.state events this microstep raised, each with its final state's
+  // output as eventPayload (#781), and the events its actions raised
+  // (SPEC-019), in XState's order, go to the archive, which puts them on the
+  // instance's internal event queue (SPEC-010, #519).
+  macroSaveFnPayload.raised_events = effects.raisedEvents(
+    raisedOutputs.events(),
+  );
 
   macroSaveFnPayload.exit_actions = exit_actions;
   macroSaveFnPayload.transition_actions = transition_actions;

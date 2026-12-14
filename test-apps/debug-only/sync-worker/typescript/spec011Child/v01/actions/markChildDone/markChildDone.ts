@@ -10,5 +10,5 @@ export function markChildDone(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...(context ?? {}), childDone: true };
+  return { context: { ...(context ?? {}), childDone: true }, effects: [] };
 }

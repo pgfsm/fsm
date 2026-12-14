@@ -61,7 +61,7 @@ def is_good(context, event, params, meta): ...
 
 | Type     | Return                                                             |
 | -------- | ------------------------------------------------------------------ |
-| `action` | the new context, or `None` to keep it                              |
+| `action` | `{"context": ..., "effects": [...]}`, both required (see below)    |
 | `guard`  | a bool                                                             |
 | `delay`  | milliseconds, or `None` for no delay                               |
 | `input`  | the invoked actor's or child FSM's input (JSON)                    |
@@ -79,6 +79,31 @@ result is dropped.
 
 There's no database handle and no pgmq message in `meta`: do I/O in invoked
 actors.
+
+### Actions return `{"context": ..., "effects": [...]}` (SPEC-019, protocol 2.0)
+
+An action returns the context after it (the same one to keep it) and its
+effects, `[]` for none. Anything else, `None` or a bare context included, fails
+the step (retried under SPEC-014). The types are `ActionResult` and `Effect`:
+
+```python
+from pgfsm.sync_worker_sdk import ActionResult
+
+def check(context, event, params, meta) -> ActionResult:
+    return {
+        "context": {**context, "checking": True},
+        "effects": [
+            {"type": "raise", "event": {"type": "CHECK", "n": 1}},  # next, before external events
+            {"type": "raise", "event": {"type": "TIMEOUT"}, "delay": 5000, "id": "timeout"},
+            {"type": "cancel", "sendId": "retry"},  # a pending delayed raise
+        ],
+    }
+```
+
+A delayed raise is scheduled in whole seconds; a raise reusing a pending `id`
+replaces it. **Breaking in protocol 2.0:** an action returning a context
+(`return context`) becomes `return {"context": context, "effects": []}`, and
+this SDK needs a `@pgfsm/sync-worker-gateway` that speaks 2.0 too.
 
 ## Options
 

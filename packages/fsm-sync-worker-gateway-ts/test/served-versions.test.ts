@@ -13,7 +13,7 @@ const registration = (
 ): ExecutorRegistration => ({
   executorId,
   language: "python",
-  protocolVersion: "1.0",
+  protocolVersion: "2.0",
   sdkVersion: "0.1.0",
   fsmVersions: [{
     fsmName,

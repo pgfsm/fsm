@@ -8,4 +8,5 @@ export function saveReportGavperian(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

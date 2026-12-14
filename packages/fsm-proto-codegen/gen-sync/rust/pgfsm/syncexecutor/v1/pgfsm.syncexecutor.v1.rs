@@ -25,8 +25,8 @@ pub struct FsmVersion {
     pub operations: ::prost::alloc::vec::Vec<Operation>,
 }
 /// First message an executor sends on a new Session stream. protocol_version
-/// starts at "1.0"; an engine rejects any other major version with
-/// RegisterAck{accepted: false}.
+/// is "2.0" (1.0 until SPEC-019, whose actions return an envelope); an engine
+/// rejects any other major version with RegisterAck{accepted: false}.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Register {
     #[prost(string, tag = "1")]
@@ -217,7 +217,10 @@ pub mod session_response {
 #[repr(i32)]
 pub enum OperationType {
     Unspecified = 0,
-    /// Returns the new context, or no value to keep it.
+    /// Returns the envelope {"context": ..., "effects": \[...\]}, both fields
+    /// required (SPEC-019, protocol 2.0): the context after the action, and
+    /// its effects, \[\] for none. Anything else, no value included, fails the
+    /// step.
     Action = 1,
     /// Returns a boolean. No value counts as false.
     Guard = 2,

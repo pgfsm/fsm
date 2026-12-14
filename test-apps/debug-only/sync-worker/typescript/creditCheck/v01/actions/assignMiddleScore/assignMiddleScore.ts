@@ -8,4 +8,5 @@ export function assignMiddleScore(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

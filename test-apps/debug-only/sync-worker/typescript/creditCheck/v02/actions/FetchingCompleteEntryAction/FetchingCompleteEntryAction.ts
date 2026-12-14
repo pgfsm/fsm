@@ -8,4 +8,5 @@ export function FetchingCompleteEntryAction(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

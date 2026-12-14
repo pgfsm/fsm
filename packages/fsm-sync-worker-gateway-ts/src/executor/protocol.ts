@@ -3,8 +3,11 @@
  * `pgfsm.syncexecutor.v1` in `@pgfsm/proto-codegen-sync`).
  */
 
-/** The protocol this engine speaks; an executor must share its major version. */
-export const SYNC_EXECUTOR_PROTOCOL_VERSION = "1.0";
+/**
+ * The protocol this engine speaks; an executor must share its major version.
+ * 2.0 (SPEC-019): an action returns `{ context, effects }`, not a context.
+ */
+export const SYNC_EXECUTOR_PROTOCOL_VERSION = "2.0";
 
 /** The sync languages an executor can register for. */
 export const SYNC_EXECUTOR_LANGUAGES = [
@@ -22,7 +25,7 @@ export function isSyncExecutorLanguage(
   return (SYNC_EXECUTOR_LANGUAGES as readonly string[]).includes(value);
 }
 
-/** Whether `version` (e.g. "1.0", "1.3") has this engine's major version. */
+/** Whether `version` (e.g. "2.0", "2.3") has this engine's major version. */
 export function isSupportedProtocolVersion(version: string): boolean {
   const major = (v: string) => v.split(".")[0];
   return version !== "" &&

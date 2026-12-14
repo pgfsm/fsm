@@ -178,7 +178,7 @@ def test_registers_its_fsm_versions():
             [register] = h.fsmlet.registers
             assert register.executor_id == "py-1"
             assert register.language == "python"
-            assert register.protocol_version == "1.0"
+            assert register.protocol_version == "2.0"
             assert register.sdk_version == SDK_VERSION
             [version] = register.fsm_versions
             assert (version.fsm_name, version.fsm_version, version.fsm_json_digest) == (

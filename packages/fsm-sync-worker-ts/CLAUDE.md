@@ -191,6 +191,36 @@ says whether events are waiting. An `xstate.error.actor.*` event no transition
 takes sets status `error`, saving the event's payload as the instance's error,
 and the worker stops, as it does on `done`.
 
+## Action effects (SPEC-019, #779)
+
+An action returns `{ context, effects }`, both required. The engine checks it
+strictly (`parseActionResult`, `src/effects.ts` in `@pgfsm/fsm-engine`) inside
+the action's call, so no value, a bare context or a bad effect fails the step as
+a `SyncOperationError` (SPEC-014). `context` is a JSON object, or null for an
+instance without one. `MacrostepEffects` collects every action's effects in the
+order the actions ran (exit → transition → entry):
+
+- `{ type: "raise", event }` → `raised_events`, as `{ eventType, eventPayload }`
+  (the event without its type, or null). Raises from exit and transition actions
+  come first; one from an entry action is merged with the microstep's done.state
+  events by `fsmOrder` (fsm_core 1.4.2 tags every done.state event with its
+  final state's `fsm_order`; XState runs a state's entry actions, then pushes
+  its done.state event). The tag is dropped before saving, and the archive and
+  SQL `macrostep_v2` drop it too.
+- `{ type: "raise", event, delay, id? }` → `to_be_added_schedule_queue_data`
+  with `sendId` (null without an id); the archive keeps it on the schedule entry
+  (fsm_core 1.4.1, #792).
+- `{ type: "cancel", sendId }` → `to_be_removed_schedule_queue_msg_ids` as
+  `{ type: "cancel", sendId }`.
+
+Effects are netted per macrostep: raise-then-cancel of an id schedules nothing,
+a reused id keeps only the latest, and every delayed raise with an id also
+removes a pending one from an earlier step. The `after` pair goes through the
+same collector, with its `xstate.after…` event name as the id. A missing action
+implementation is still skipped (`{ context, effects: [] }`). Tests:
+`packages/fsm-engine-ts/test/effects.test.ts`, including the raise and
+done.state order compared with an XState run.
+
 ## Final-state output (#781)
 
 A final state's `output` is the data of the `xstate.done.state.<parent>` event

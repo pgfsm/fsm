@@ -9,7 +9,7 @@ import type { RegisteredExecutor } from "../src/executor/registry.ts";
 const executor: RegisteredExecutor = {
   executorId: "py-1",
   language: "python",
-  protocolVersion: "1.0",
+  protocolVersion: "2.0",
   sdkVersion: "0.1.0",
   token: "py-1#1",
   fsmVersions: [{

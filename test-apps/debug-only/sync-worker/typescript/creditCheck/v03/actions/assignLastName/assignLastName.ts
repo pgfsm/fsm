@@ -8,4 +8,5 @@ export function assignLastName(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

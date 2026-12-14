@@ -11,5 +11,8 @@ export function keepOutput(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...context, made: event?.eventPayload ?? null };
+  return {
+    context: { ...context, made: event?.eventPayload ?? null },
+    effects: [],
+  };
 }

@@ -9,5 +9,8 @@ export function recordInput(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...context, recorded: { seed: context.seed, n: context.n } };
+  return {
+    context: { ...context, recorded: { seed: context.seed, n: context.n } },
+    effects: [],
+  };
 }

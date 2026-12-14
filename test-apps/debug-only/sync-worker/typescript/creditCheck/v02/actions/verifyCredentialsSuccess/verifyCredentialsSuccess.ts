@@ -8,4 +8,5 @@ export function verifyCredentialsSuccess(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

@@ -8,4 +8,5 @@ export function assignGavperianScoreFetch(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

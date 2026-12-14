@@ -13,7 +13,7 @@ function registration(
   return {
     executorId: "ts-1",
     language: "typescript",
-    protocolVersion: "1.0",
+    protocolVersion: "2.0",
     sdkVersion: "0.1.0",
     fsmVersions: [{
       fsmName: "creditCheck",
@@ -68,12 +68,12 @@ Deno.test("accepts every supported sync language, with no configuration", async 
   assertEquals(registry.servedModules().length, 4);
 });
 
-Deno.test("rejects an unknown language and a wrong protocol major", async () => {
+Deno.test("rejects an unknown language and a wrong protocol major (a 1.x executor, before SPEC-019)", async () => {
   const registry = new ExecutorRegistry({
     checkDefinitions: noProblems,
   });
   const result = await registry.register(
-    registration({ language: "cobol", protocolVersion: "2.0" }),
+    registration({ language: "cobol", protocolVersion: "1.0" }),
   );
   assert(!result.accepted);
   assertEquals(result.problems.map((p) => p.kind), [
@@ -88,7 +88,7 @@ Deno.test("accepts any minor of the same protocol major", async () => {
     checkDefinitions: noProblems,
   });
   const result = await registry.register(
-    registration({ protocolVersion: "1.7" }),
+    registration({ protocolVersion: "2.7" }),
   );
   assert(result.accepted);
 });

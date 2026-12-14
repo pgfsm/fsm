@@ -8,4 +8,5 @@ export function equiGavinDBActorSuccess(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

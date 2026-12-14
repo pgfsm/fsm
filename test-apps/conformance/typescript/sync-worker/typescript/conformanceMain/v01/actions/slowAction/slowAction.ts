@@ -11,5 +11,5 @@ export async function slowAction(
 ): Promise<any> {
   // 600 ms: within the executors' deadline, long enough to kill one mid-call.
   await new Promise((r) => setTimeout(r, 600));
-  return { ...context, slow: true };
+  return { context: { ...context, slow: true }, effects: [] };
 }

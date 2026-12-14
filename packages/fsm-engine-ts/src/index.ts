@@ -22,6 +22,16 @@ export {
   splitBySendEventName,
   type StepCallInfo,
 } from "./fsmworker-helper.ts";
+export {
+  type ActionResult,
+  type CancelEffect,
+  type Effect,
+  type EffectOrigin,
+  MacrostepEffects,
+  parseActionResult,
+  type RaisedEvent,
+  type RaiseEffect,
+} from "./effects.ts";
 export type { MacrostepV2Result } from "./type.ts";
 export type { FsmQueueMessage, FsmQueueMessageEventData } from "./types.ts";
 export {

@@ -8,4 +8,5 @@ export function allWorkflowStepDoneEntryAction(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

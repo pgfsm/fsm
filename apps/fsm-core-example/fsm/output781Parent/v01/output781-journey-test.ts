@@ -54,9 +54,13 @@ function savePayload(name: string, key: string): SyncOperationRegistration {
     syncOperationType: "action",
     syncOperationName: name,
     syncOperationLanguage: "typescript",
+    // An action returns { context, effects } (SPEC-019).
     handler: (context: unknown, event: unknown) => ({
-      ...(context as Context),
-      [key]: (event as Event)?.eventPayload ?? null,
+      context: {
+        ...(context as Context),
+        [key]: (event as Event)?.eventPayload ?? null,
+      },
+      effects: [],
     }),
   };
 }

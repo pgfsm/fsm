@@ -9,5 +9,5 @@ export function double(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...context, n: context.n * 2 };
+  return { context: { ...context, n: context.n * 2 }, effects: [] };
 }

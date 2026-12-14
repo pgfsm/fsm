@@ -11,5 +11,8 @@ export function recordFinished(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...(context ?? {}), finishedAt: new Date().toISOString() };
+  return {
+    context: { ...(context ?? {}), finishedAt: new Date().toISOString() },
+    effects: [],
+  };
 }

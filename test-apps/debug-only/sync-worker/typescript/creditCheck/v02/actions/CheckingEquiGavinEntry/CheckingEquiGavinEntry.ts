@@ -8,4 +8,5 @@ export function CheckingEquiGavinEntry(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

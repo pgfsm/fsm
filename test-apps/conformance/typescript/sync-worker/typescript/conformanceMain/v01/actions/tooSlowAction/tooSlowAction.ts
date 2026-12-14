@@ -11,5 +11,5 @@ export async function tooSlowAction(
 ): Promise<any> {
   // Outlasts the executors' deadline.
   await new Promise((r) => setTimeout(r, 3_000));
-  return { ...context, tooSlow: true };
+  return { context: { ...context, tooSlow: true }, effects: [] };
 }

@@ -8,4 +8,5 @@ export function assignSSN(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }
