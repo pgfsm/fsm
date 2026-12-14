@@ -21,7 +21,12 @@ export type {
 } from "./fsmlet/type.ts";
 export { runFsmlet, startFsmlet } from "./fsmlet/fsmlet.ts";
 export {
+  type ActionResult,
+  type CancelEffect,
   DEFAULT_SYNC_OPERATION_MAX_ATTEMPTS,
+  type Effect,
+  type RaisedEvent,
+  type RaiseEffect,
   SyncOperationError,
   type SyncOperationKind,
   type SyncOperationRetryOptions,

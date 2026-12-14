@@ -100,6 +100,9 @@ export type SyncOperationRegistration = {
    * so one stub runs here and in a sync executor. (Before 0.8 an entry could
    * set `signature: "spec018"` to choose them; they're the only ones since
    * #773, and the field is no longer read.)
+   *
+   * An action returns `{ context, effects }`, both fields required
+   * (SPEC-019, `ActionResult`): anything else fails the step.
    */
   handler: (...args: unknown[]) => unknown;
 };

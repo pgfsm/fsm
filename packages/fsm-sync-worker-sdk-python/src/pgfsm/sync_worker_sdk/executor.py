@@ -41,8 +41,9 @@ from .types import (
 
 logger = logging.getLogger("pgfsm.sync_worker_sdk")
 
-SYNC_EXECUTOR_PROTOCOL_VERSION = "1.0"
-"""The Sync Executor protocol this SDK speaks."""
+SYNC_EXECUTOR_PROTOCOL_VERSION = "2.0"
+"""The Sync Executor protocol this SDK speaks. 2.0 (SPEC-019): an action
+returns ``{"context": ..., "effects": [...]}``."""
 SDK_VERSION = "0.1.0"
 """This package's version, sent in ``Register`` (pinned to pyproject.toml by a test)."""
 SYNC_EXECUTOR_LANGUAGE = "python"

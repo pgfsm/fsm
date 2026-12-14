@@ -8,4 +8,5 @@ export function gavperianCheckActorSuccess(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

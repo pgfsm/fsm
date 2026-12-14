@@ -11,5 +11,8 @@ export function saveResult(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...(context ?? {}), result: event?.eventPayload ?? null };
+  return {
+    context: { ...(context ?? {}), result: event?.eventPayload ?? null },
+    effects: [],
+  };
 }

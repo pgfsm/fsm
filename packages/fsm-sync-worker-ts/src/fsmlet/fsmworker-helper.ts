@@ -3,7 +3,11 @@
 import type { DBDeps } from "@pgfsm/db";
 import type { Database, Json } from "@pgfsm/db/database.types";
 import * as engine from "@pgfsm/fsm-engine";
-import type { FsmQueueMessage, MacrostepV2Result } from "@pgfsm/fsm-engine";
+import type {
+  ActionResult,
+  FsmQueueMessage,
+  MacrostepV2Result,
+} from "@pgfsm/fsm-engine";
 import type { SyncOperationRegistration } from "./type.ts";
 import { registrationOperations } from "./registration-operations.ts";
 
@@ -17,7 +21,7 @@ export function runActionImplementation(
   syncOperationRegistrations: SyncOperationRegistration[] | null | undefined,
   current_context: Json,
   meta: { deps: DBDeps; queueName: string; msg: QueueMessage },
-): Promise<Json> {
+): Promise<ActionResult> {
   const { queueName, msg } = meta;
   const registration = syncOperationRegistrations?.[0];
   return engine.runActionImplementation(

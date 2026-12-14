@@ -1,5 +1,5 @@
 begin;
-select plan(37);
+select plan(38);
 
 select has_function('fsm_core', 'microstep_v2',
   ARRAY['fsm_core.fsm_transitions[]', 'text', 'text[]', 'text', 'text'],
@@ -359,7 +359,7 @@ select results_eq(
      from (select fsm_core.microstep_v2(
        (select t from fsm_core.fsm_transitions t where event_type = 'A_DONE' and fsm_name = 'mdn' and fsm_version = 'v1'),
        'A_DONE', ARRAY['m', 'm.w', 'm.w.a', 'm.w.a.a1', 'm.w.n', 'm.w.n.x', 'm.w.n.x.x1', 'm.w.n.y', 'm.w.n.y.y1'], 'mdn', 'v1') as r) s $$,
-  $$ values ('{"raised": [{"eventType": "xstate.done.state.m.w.a"}], "done": false}'::jsonb) $$,
+  $$ values ('{"raised": [{"eventType": "xstate.done.state.m.w.a", "fsmOrder": 5}], "done": false}'::jsonb) $$,
   'a final state whose parent is compound raises done.state.<parent>; the parallel state, with a region not final, raises nothing (#518)'
 );
 select results_eq(
@@ -368,6 +368,14 @@ select results_eq(
        'Y_DONE', ARRAY['m', 'm.w', 'm.w.a', 'm.w.a.af', 'm.w.n', 'm.w.n.x', 'm.w.n.x.xf', 'm.w.n.y', 'm.w.n.y.y1'], 'mdn', 'v1')->'raised_events', '$[*].eventType') $$,
   $$ values ('["xstate.done.state.m.w.n.y", "xstate.done.state.m.w.n", "xstate.done.state.m.w"]'::jsonb) $$,
   'the last region finishing raises done.state.<region>, then each enclosing parallel state that is now done, nested ones included (#518)'
+);
+select results_eq(
+  $$ select jsonb_path_query_array(fsm_core.microstep_v2(
+       (select t from fsm_core.fsm_transitions t where event_type = 'Y_DONE' and fsm_name = 'mdn' and fsm_version = 'v1'),
+       'Y_DONE', ARRAY['m', 'm.w', 'm.w.a', 'm.w.a.af', 'm.w.n', 'm.w.n.x', 'm.w.n.x.xf', 'm.w.n.y', 'm.w.n.y.y1'], 'mdn', 'v1')->'raised_events', '$[*].fsmOrder') $$,
+  $$ select jsonb_build_array(o, o, o) from (select fsm_order as o from fsm_core.fsm_states
+       where fsm_name = 'mdn' and fsm_version = 'v1' and computed_state_key_ltree = 'm.w.n.y.yf'::ltree) f $$,
+  'every done.state event carries fsmOrder, the final state entered, the parallel states it completes included (#779)'
 );
 select results_eq(
   $$ select jsonb_path_query_array(fsm_core.microstep_v2(
@@ -382,7 +390,7 @@ select results_eq(
      from (select fsm_core.microstep_v2(
        (select t from fsm_core.fsm_transitions t where event_type = 'xstate.done.state.m.w' and fsm_name = 'mdn' and fsm_version = 'v1'),
        'xstate.done.state.m.w', ARRAY['m', 'm.w', 'm.w.a', 'm.w.a.af', 'm.w.n', 'm.w.n.x', 'm.w.n.x.xf', 'm.w.n.y', 'm.w.n.y.yf'], 'mdn', 'v1') as r) s $$,
-  $$ values ('{"raised": [{"eventType": "xstate.done.state.m"}], "done": true, "completion": ["exitM", "xstate.invoke"]}'::jsonb) $$,
+  $$ values ('{"raised": [{"eventType": "xstate.done.state.m", "fsmOrder": 13}], "done": true, "completion": ["exitM", "xstate.invoke"]}'::jsonb) $$,
   'reaching a top-level final state is done, with the remaining states'' exit actions deepest first and their invokes as stops (#518)'
 );
 select results_eq(
@@ -551,14 +559,14 @@ select results_eq(
      from (select fsm_core.microstep_v2(
        ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'F' and fsm_name = 'mout' and fsm_version = 'v1'),
        'F', ARRAY['o', 'o.p', 'o.p.x'], 'mout', 'v1') as r) s $$,
-  $$ values ('[{"eventType": "xstate.done.state.o.p", "source": {"state": "o.p.f", "fsmOrder": 4, "output": {"k": "v"}}}]'::jsonb, false) $$,
+  $$ values ('[{"eventType": "xstate.done.state.o.p", "fsmOrder": 4, "source": {"state": "o.p.f", "fsmOrder": 4, "output": {"k": "v"}}}]'::jsonb, false) $$,
   'a final state with a static output tags its done.state event with it, for the worker to resolve (#781)'
 );
 select results_eq(
   $$ select fsm_core.microstep_v2(
        ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'G' and fsm_name = 'mout' and fsm_version = 'v1'),
        'G', ARRAY['o', 'o.p', 'o.p.x'], 'mout', 'v1')->'raised_events' $$,
-  $$ values ('[{"eventType": "xstate.done.state.o.p", "source": {"state": "o.p.g", "fsmOrder": 5, "outputName": "computeG"}}]'::jsonb) $$,
+  $$ values ('[{"eventType": "xstate.done.state.o.p", "fsmOrder": 5, "source": {"state": "o.p.g", "fsmOrder": 5, "outputName": "computeG"}}]'::jsonb) $$,
   'a final state with an output sync operation tags its done.state event with its name (#781)'
 );
 select results_eq(
@@ -566,7 +574,7 @@ select results_eq(
      from (select fsm_core.microstep_v2(
        ARRAY(select t from fsm_core.fsm_transitions t where event_type = 'xstate.done.state.o.p' and fsm_name = 'mout' and fsm_version = 'v1'),
        'xstate.done.state.o.p', ARRAY['o', 'o.p', 'o.p.f'], 'mout', 'v1') as r) s $$,
-  $$ values ('{"raised": [{"eventType": "xstate.done.state.o", "source": {"state": "o.end", "fsmOrder": 6, "output": 42}}],
+  $$ values ('{"raised": [{"eventType": "xstate.done.state.o", "fsmOrder": 6, "source": {"state": "o.end", "fsmOrder": 6, "output": 42}}],
              "done": true, "root_output": {"doneEvent": "xstate.done.state.o", "output": {"total": 1}}}'::jsonb) $$,
   'reaching a top-level final state returns the root''s output with the done.state event of the root it is resolved with (#781)'
 );

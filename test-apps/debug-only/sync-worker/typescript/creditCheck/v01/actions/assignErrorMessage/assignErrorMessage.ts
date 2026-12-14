@@ -8,4 +8,5 @@ export function assignErrorMessage(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

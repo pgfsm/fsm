@@ -8,4 +8,5 @@ export function assignBattery(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

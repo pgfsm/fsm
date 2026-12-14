@@ -16,7 +16,13 @@ export {
   type SyncExecutorOptions,
 } from "./executor.ts";
 export type {
+  ActionResult,
+  CancelEffect,
+  Effect,
   FsmDefinitionDigest,
+  JsonValue,
+  RaisedEvent,
+  RaiseEffect,
   SyncOperationHandler,
   SyncOperationMeta,
   SyncOperationRegistration,

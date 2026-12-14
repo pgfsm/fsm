@@ -56,8 +56,8 @@ export type SyncOperations = {
    */
   has(type: SyncOperationType, name: string): boolean;
   /**
-   * Runs it and returns its result: an action's new context (undefined keeps
-   * it), a guard's truthiness, a delay's milliseconds, an input, an output (#781). A throw fails
+   * Runs it and returns its result: an action's `{ context, effects }`
+   * (SPEC-019; checked by the engine, anything else fails the step), a guard's truthiness, a delay's milliseconds, an input, an output (#781). A throw fails
    * the step (SPEC-014).
    */
   call(call: SyncOperationCall): Promise<unknown>;

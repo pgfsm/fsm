@@ -8,4 +8,5 @@ export function saveReport(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

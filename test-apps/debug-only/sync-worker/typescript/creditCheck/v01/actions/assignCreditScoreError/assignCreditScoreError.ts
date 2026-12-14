@@ -8,4 +8,5 @@ export function assignCreditScoreError(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

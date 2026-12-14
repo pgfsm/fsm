@@ -8,4 +8,5 @@ export function emailSalesTeam(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

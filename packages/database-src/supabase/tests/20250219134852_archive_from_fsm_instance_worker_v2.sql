@@ -1,5 +1,5 @@
 begin;
-select plan(96);
+select plan(97);
 
 select has_function('fsm_core', 'start_async_operation_for_worker_v2',
   ARRAY['text', 'text', 'jsonb', 'text', 'text', 'text', 'text', 'uuid', 'text', 'text'],
@@ -508,13 +508,19 @@ select pgmq.send(queue_name := '88889999-aaaa-bbbb-cccc-dddd00001111', msg := '{
 select fsm_core.archive_event_from_fsm_type_worker_v2(
   '88889999-aaaa-bbbb-cccc-dddd00001111', 1::bigint, NULL, NULL, NULL, NULL, NULL, NULL,
   '"active"'::jsonb, '{"s": 1}'::jsonb, '{}'::jsonb, '{}'::jsonb,
-  '[{"eventType": "xstate.done.state.e1"}, {"eventType": "xstate.done.state.e2"}]'::jsonb, NULL);
+  '[{"eventType": "xstate.done.state.e1", "fsmOrder": 3}, {"eventType": "xstate.done.state.e2"}]'::jsonb, NULL);
 select results_eq(
   $$ select jsonb_path_query_array(internal_event_queue, '$[*].eventType'), internal_event_count, fsm_instance_state,
             (select count(distinct e->>'internalEventId')::int from jsonb_array_elements(internal_event_queue) e)
      from fsm_core.fsm_instance where id = '88889999-aaaa-bbbb-cccc-dddd00001111'::uuid $$,
   $$ values ('["xstate.done.state.e1", "xstate.done.state.e2"]'::jsonb, 0, '{"s": 1}'::jsonb, 2) $$,
   'the archive appends raised_events to the internal event queue with the state it saves, each with its own internalEventId (#519, #546)'
+);
+select is(
+  (select count(*)::int from fsm_core.fsm_instance i, jsonb_array_elements(i.internal_event_queue) e
+    where i.id = '88889999-aaaa-bbbb-cccc-dddd00001111'::uuid and e ? 'fsmOrder'),
+  0,
+  'a done.state event''s fsmOrder (the worker''s ordering tag) is dropped before it is queued (#779)'
 );
 select results_eq(
   $$ select array_agg(event_name order by event_name), array_agg(distinct event_source), bool_and(fsm_instance_queue_msg_id is null)

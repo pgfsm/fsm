@@ -59,7 +59,7 @@ Deno.test({
         executor.send(register("ts-1", "typescript"));
         const ack = await ackOf(executor);
         assertEquals(ack.accepted, true);
-        assertEquals(ack.engineProtocolVersion, "1.0");
+        assertEquals(ack.engineProtocolVersion, "2.0");
         assertEquals(ack.problems, []);
         assert(registry.list().length === 1);
         assert(server.session("ts-1"));
@@ -223,7 +223,7 @@ Deno.test({
           value: new Register({
             executorId: "ts-1",
             language: "typescript",
-            protocolVersion: "1.0",
+            protocolVersion: "2.0",
             fsmVersions: [
               new FsmVersion({
                 fsmName: "creditCheck",

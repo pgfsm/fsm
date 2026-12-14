@@ -9,5 +9,8 @@ export function addFromEvent(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...context, n: context.n + (event?.eventPayload?.k ?? 0) };
+  return {
+    context: { ...context, n: context.n + (event?.eventPayload?.k ?? 0) },
+    effects: [],
+  };
 }

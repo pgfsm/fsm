@@ -43,8 +43,11 @@ import type {
 
 const logger = getLogger(["@pgfsm/worker", "sync-executor", "sdk-ts"]);
 
-/** The Sync Executor protocol this SDK speaks. */
-export const SYNC_EXECUTOR_PROTOCOL_VERSION = "1.0";
+/**
+ * The Sync Executor protocol this SDK speaks. 2.0 (SPEC-019): an action
+ * returns `{ context, effects }`.
+ */
+export const SYNC_EXECUTOR_PROTOCOL_VERSION = "2.0";
 /** This package's version, sent in `Register` (pinned to deno.json by a test). */
 export const SDK_VERSION = "0.1.0";
 /** The language this executor registers as. */

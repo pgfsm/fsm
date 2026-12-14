@@ -6,4 +6,4 @@ import asyncio
 async def tooSlowAction(context, event, params, meta):
     # Outlasts the executors' deadline.
     await asyncio.sleep(3)
-    return {**context, "tooSlow": True}
+    return {"context": {**context, "tooSlow": True}, "effects": []}

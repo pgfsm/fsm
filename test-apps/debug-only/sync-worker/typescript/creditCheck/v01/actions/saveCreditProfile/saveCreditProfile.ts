@@ -8,4 +8,5 @@ export function saveCreditProfile(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

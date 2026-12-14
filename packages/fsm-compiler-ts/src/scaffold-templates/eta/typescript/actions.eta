@@ -1,8 +1,12 @@
 // <%~ it.label %>: <%~ it.name %>
 // Called in a sync executor or in-process (SPEC-018) with the instance's
 // context, the event being processed, this action's params and read-only
-// meta. Return the new context, or undefined to keep it. Pure: no database
-// or I/O here (use an invoked actor for that).
+// meta. Return { context, effects } (SPEC-019), both: the context after
+// this action (the same one to keep it) and its effects, [] for none, e.g.
+// { type: "raise", event: { type: "CHECK" } } or, delayed,
+// { type: "raise", event: { type: "TICK" }, delay: 1000, id: "tick" } and
+// { type: "cancel", sendId: "tick" }. Pure: no database or I/O here (use an
+// invoked actor for that).
 export function <%~ it.fnName %>(
   context: any,
   event: any,
@@ -10,5 +14,6 @@ export function <%~ it.fnName %>(
   meta: SyncOperationMeta,
 ): any {
   // <%~ it.todo %>
+  return { context, effects: [] };
 }
 

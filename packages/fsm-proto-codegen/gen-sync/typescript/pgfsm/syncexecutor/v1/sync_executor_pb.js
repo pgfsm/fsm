@@ -76,8 +76,8 @@ export const FsmVersion = /*@__PURE__*/ proto3.makeMessageType(
 
 /**
  * First message an executor sends on a new Session stream. protocol_version
- * starts at "1.0"; an engine rejects any other major version with
- * RegisterAck{accepted: false}.
+ * is "2.0" (1.0 until SPEC-019, whose actions return an envelope); an engine
+ * rejects any other major version with RegisterAck{accepted: false}.
  *
  * @generated from message pgfsm.syncexecutor.v1.Register
  */

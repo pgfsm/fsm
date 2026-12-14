@@ -8,4 +8,5 @@ export function CheckingForExistingReportExit(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

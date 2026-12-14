@@ -9,5 +9,11 @@ export function saveMapped(
   _params: any,
   _meta: SyncOperationMeta,
 ): any {
-  return { ...(context ?? {}), mapped: event?.eventPayload?.received ?? null };
+  return {
+    context: {
+      ...(context ?? {}),
+      mapped: event?.eventPayload?.received ?? null,
+    },
+    effects: [],
+  };
 }

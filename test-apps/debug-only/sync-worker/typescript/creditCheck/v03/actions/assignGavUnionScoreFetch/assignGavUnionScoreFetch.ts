@@ -8,4 +8,5 @@ export function assignGavUnionScoreFetch(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

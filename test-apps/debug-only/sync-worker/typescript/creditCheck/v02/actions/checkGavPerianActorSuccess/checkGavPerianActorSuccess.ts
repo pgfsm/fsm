@@ -8,4 +8,5 @@ export function checkGavPerianActorSuccess(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

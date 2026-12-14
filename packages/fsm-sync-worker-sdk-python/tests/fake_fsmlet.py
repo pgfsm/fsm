@@ -69,13 +69,13 @@ class FakeFsmlet(pb_grpc.SyncExecutorServiceServicer):
             yield pb.SessionResponse(
                 register_ack=pb.RegisterAck(
                     accepted=False,
-                    engine_protocol_version="1.0",
+                    engine_protocol_version="2.0",
                     problems=self.problems,
                 )
             )
             return
         yield pb.SessionResponse(
-            register_ack=pb.RegisterAck(accepted=True, engine_protocol_version="1.0")
+            register_ack=pb.RegisterAck(accepted=True, engine_protocol_version="2.0")
         )
         out: "asyncio.Queue[Optional[pb.SessionResponse]]" = asyncio.Queue()
         self._out = out

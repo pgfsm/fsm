@@ -273,6 +273,43 @@ Deno.test("an action without an implementation is still skipped, as in XState", 
       { n: 1 },
       meta,
     ),
-    { n: 1 },
+    { context: { n: 1 }, effects: [] },
   );
+});
+
+Deno.test("an action's { context, effects } comes back as it returned it (SPEC-019)", async () => {
+  assertEquals(
+    await runActionImplementation(
+      "entry",
+      { type: "assignUser" },
+      registrations((context) => ({
+        context: { ...(context as object), user: "u" },
+        effects: [{ type: "raise", event: { type: "CHECK" } }],
+      })),
+      { n: 1 },
+      meta,
+    ),
+    {
+      context: { n: 1, user: "u" },
+      effects: [{ type: "raise", event: { type: "CHECK" } }],
+    },
+  );
+});
+
+Deno.test("an action returning a bare context, or nothing, fails the step like a throw (SPEC-019)", async () => {
+  for (const handler of [() => ({ n: 2 }), () => undefined]) {
+    const error = await assertRejects(
+      () =>
+        runActionImplementation(
+          "entry",
+          { type: "assignUser" },
+          registrations(handler),
+          { n: 1 },
+          meta,
+        ),
+      SyncOperationError,
+    );
+    assertInstanceOf(error, SyncOperationError);
+    assertEquals([error.kind, error.operation], ["action", "assignUser"]);
+  }
 });

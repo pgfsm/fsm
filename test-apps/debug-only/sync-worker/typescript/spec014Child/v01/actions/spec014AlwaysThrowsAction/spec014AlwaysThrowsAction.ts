@@ -10,4 +10,5 @@ export function spec014AlwaysThrowsAction(
   _meta: SyncOperationMeta,
 ): unknown {
   throw new Error("spec014AlwaysThrowsAction: always fails");
+  return { context: _context, effects: [] };
 }

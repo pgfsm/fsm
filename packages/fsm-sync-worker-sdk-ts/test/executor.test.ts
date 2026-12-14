@@ -225,7 +225,7 @@ Deno.test({
         const [executor] = fsmlet.registry.list();
         assertEquals(executor.executorId, "ts-1");
         assertEquals(executor.language, "typescript");
-        assertEquals(executor.protocolVersion, "1.0");
+        assertEquals(executor.protocolVersion, "2.0");
         assertEquals(executor.sdkVersion, SDK_VERSION);
         assertEquals(executor.fsmVersions, [{
           fsmName: "creditCheck",

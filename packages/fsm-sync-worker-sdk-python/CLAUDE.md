@@ -66,9 +66,10 @@ release builds with `--no-sources`; a `proto-sync-v*` release must come first.
   whose `__call__` is async) are awaited on the loop; anything else runs on the
   executor's `ThreadPoolExecutor` (thread names `pgfsm-sync-op*`, contextvars
   copied), and an awaitable it returns is awaited.
-- **Results:** `None` → `NoValue` (an action keeps the context; an input is
-  `null`); anything else → `value_json` via `json.dumps(allow_nan=False)`. A
-  value it can't encode (a set, NaN, an object) is a `TypeError` call error. A
+- **Results:** `None` → `NoValue` (an input is `null`; for an action the engine
+  fails the step, since an action must return `{context, effects}`, SPEC-019,
+  protocol 2.0); anything else → `value_json` via `json.dumps(allow_nan=False)`.
+  A value it can't encode (a set, NaN, an object) is a `TypeError` call error. A
   raise → `CallError` with `type(error).__name__`, `str(error)` and the
   formatted traceback; the gateway saves the plain message (SPEC-018, section
   4).

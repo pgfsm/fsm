@@ -8,4 +8,5 @@ export function assignTirePressure(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

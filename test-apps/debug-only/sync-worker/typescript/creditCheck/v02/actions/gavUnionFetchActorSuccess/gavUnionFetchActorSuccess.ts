@@ -8,4 +8,5 @@ export function gavUnionFetchActorSuccess(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

@@ -8,4 +8,5 @@ export function assignTasks(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

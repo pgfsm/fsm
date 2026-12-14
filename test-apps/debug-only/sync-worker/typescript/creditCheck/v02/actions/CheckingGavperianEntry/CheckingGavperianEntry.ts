@@ -8,4 +8,5 @@ export function CheckingGavperianEntry(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

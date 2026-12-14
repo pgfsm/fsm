@@ -962,7 +962,10 @@ BEGIN
         -- doesn't pass it on to XState.
         FOR raised_event IN SELECT value FROM jsonb_array_elements(COALESCE(raised_events, '[]'::jsonb)) value
         LOOP
-            raised_event := raised_event || jsonb_build_object('internalEventId', gen_random_uuid());
+            -- fsmOrder is the worker's ordering tag on done.state events
+            -- (#779), not part of the event: dropped here too, for a worker
+            -- that doesn't drop it itself.
+            raised_event := (raised_event - 'fsmOrder') || jsonb_build_object('internalEventId', gen_random_uuid());
             new_internal_event_queue := new_internal_event_queue || jsonb_build_array(raised_event);
             INSERT INTO fsm_core.fsm_instance_queue_event_logs (
                 fsm_instance_id, fsm_instance_id_fsm_type, fsm_instance_id_fsm_version,

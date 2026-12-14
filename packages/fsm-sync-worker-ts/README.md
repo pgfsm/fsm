@@ -83,6 +83,18 @@ its version's `sync-operation-registry.generated.ts`: what was
 `meta.queueName` is `meta.instanceId`, and a database call moves into an actor.
 `@pgfsm/cli add --force` lists stubs still on the old arguments.
 
+### Actions return `{ context, effects }` (SPEC-019)
+
+An action returns the context after it (the same one to keep it) and its
+effects, `[]` for none: `{ type: "raise", event }` (processed next, before
+external events), `{ type: "raise", event, delay, id? }` (scheduled, in whole
+seconds; a raise reusing a pending `id` replaces it) and
+`{ type: "cancel", sendId }`. Anything else, `undefined` or a bare context
+included, fails the step like a throw (below). The types are exported as
+`ActionResult` and `Effect`. **Breaking:** `return ctx` becomes
+`return { context: ctx, effects: [] }`, and a stub that returns nothing must
+return `{ context, effects: [] }`. Needs fsm_core 1.4.2.
+
 ### When a guard, action, delay or input mapper throws
 
 The step is retried in place, with the same event and the instance as it was

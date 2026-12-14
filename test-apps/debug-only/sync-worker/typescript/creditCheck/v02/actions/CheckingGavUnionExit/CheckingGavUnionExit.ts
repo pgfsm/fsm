@@ -8,4 +8,5 @@ export function CheckingGavUnionExit(
   meta: SyncOperationMeta,
 ) {
   // TODO: implement
+  return { context, effects: [] };
 }

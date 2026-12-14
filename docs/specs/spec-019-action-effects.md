@@ -147,12 +147,13 @@ return { context: ctx, effects: [{ type: "raise", event: { type: "CHECK" } }] };
 | anything else                 | **error** (strict)                                                 |
 
 Strict: the value must be an object with exactly the keys `context` and
-`effects`; `context` must be a JSON object and `effects` a list of valid
-effects. Anything else is a `SyncOperationError` naming the action and the keys
-it returned, and SPEC-014 applies (retry, then status `error`). That includes no
-value, a missing `context` or `effects`, an unknown key, and a bare context from
-a stub written before this spec. The check is in `@pgfsm/fsm-engine`, so both
-fsmlets behave the same.
+`effects`; `context` must be a JSON object (or null, for an instance whose
+machine has no context) and `effects` a list of valid effects. Anything else is
+a `SyncOperationError` naming the action and the keys it returned, and SPEC-014
+applies (retry, then status `error`). That includes no value, a missing
+`context` or `effects`, an unknown key, and a bare context from a stub written
+before this spec. The check is in `@pgfsm/fsm-engine`, so both fsmlets behave
+the same.
 
 Why both fields are required, not optional: with an optional `context`, an
 action that meant to update the context but forgot to return it would silently

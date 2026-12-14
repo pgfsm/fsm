@@ -31,7 +31,9 @@ SyncOperationHandler = Callable[
 arguments, `(context, event, params, meta)`; what it returns depends on the
 type:
 
-- ``action``: the new context, or ``None`` to keep it;
+- ``action``: an :class:`ActionResult`, ``{"context": ..., "effects": [...]}``,
+  both keys required (SPEC-019): the context after the action, and its
+  effects (``[]`` for none). Anything else, ``None`` included, fails the step;
 - ``guard``: a bool (``None`` counts as false);
 - ``delay``: milliseconds (``None``: the delay doesn't resolve);
 - ``input``: the invoke's input (``None`` is JSON ``null``);
@@ -40,6 +42,46 @@ type:
 The value must be JSON. A raise fails the step as a ``SyncOperationError``,
 retried under SPEC-014. A blocking (``def``) handler runs on a worker thread.
 """
+
+
+class _RaiseEffectRequired(TypedDict):
+    type: Literal["raise"]
+    event: dict[str, Any]
+
+
+class RaiseEffect(_RaiseEffectRequired, total=False):
+    """Raise ``event`` (SPEC-019): a dict with a non-empty string ``type``.
+    Without ``delay`` it goes on the instance's internal event queue, processed
+    before the next external event. With ``delay`` (milliseconds, >= 0;
+    scheduled in whole seconds) it is scheduled; ``id`` names it for a later
+    cancel, and a raise reusing a pending id replaces it."""
+
+    delay: float
+    id: str
+
+
+class CancelEffect(TypedDict):
+    """Cancel the pending delayed raise with this id; a no-op when there's none."""
+
+    type: Literal["cancel"]
+    sendId: str
+
+
+Effect = Union[RaiseEffect, CancelEffect]
+"""What an action can ask the engine to do besides changing the context."""
+
+
+class ActionResult(TypedDict):
+    """What an action returns (SPEC-019, protocol 2.0): always both keys, the
+    context after the action (the same one when it doesn't change it) and its
+    effects, ``[]`` for none::
+
+        return {"context": {**context, "checked": True}, "effects": []}
+        return {"context": context, "effects": [{"type": "raise", "event": {"type": "CHECK"}}]}
+    """
+
+    context: Any
+    effects: list[Effect]
 
 
 class SyncOperationRegistration(TypedDict):
