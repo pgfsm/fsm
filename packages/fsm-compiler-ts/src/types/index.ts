@@ -312,4 +312,11 @@ export interface FsmVersionReport {
    * they expect.
    */
   oldSignatureStubs: string[];
+  /**
+   * TypeScript and Python action stubs that don't mention `effects`, so they
+   * most likely still return a bare context: since SPEC-019 an action
+   * returns `{ context, effects }`, and the engine fails the step on
+   * anything else (#794). A text check, so advisory.
+   */
+  preEnvelopeStubs: string[];
 }

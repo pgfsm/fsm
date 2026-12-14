@@ -8,7 +8,7 @@
 # {"type": "raise", "event": {"type": "TICK"}, "delay": 1000, "id": "tick"}
 # and {"type": "cancel", "sendId": "tick"}. Pure: no database or I/O here (use
 # an invoked actor for that). `async def` works too.
-def <%~ it.fnName %>(context, event, params, meta):
+def <%~ it.fnName %>(context, event, params, meta) -> ActionResult:
     # <%~ it.todo %>
     return {"context": context, "effects": []}
 

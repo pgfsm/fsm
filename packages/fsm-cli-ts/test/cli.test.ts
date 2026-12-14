@@ -450,6 +450,44 @@ Deno.test("add --force reports whether the definition changed, stubs no longer u
   );
   assertStringIncludes(changed.out, "1 TypeScript sync stub(s)");
   assertStringIncludes(changed.out, oldStub);
+  // It also returns a bare context (#794).
+  assertStringIncludes(changed.out, "1 action stub(s) don't mention effects");
+});
+
+Deno.test("add --force lists action stubs that return a bare context, in TypeScript and Python, and not fresh ones (#794)", async () => {
+  for (const lang of ["typescript", "python"] as const) {
+    const name = `envelope${lang === "python" ? "Py" : "Ts"}`;
+    const source = join(DESIGNS, `${name}.json`);
+    await copy(`${EXAMPLE}/creditCheck/v01/fsm.json`, source);
+    const argv = ["add", source, "-N", name, "-V", "v01"];
+    const first = await pgfsm([...argv, "--sync-lang", lang], APP);
+    assertEquals(first.code, 0, first.out);
+    const fresh = await pgfsm([...argv, "--force"], APP);
+    assertEquals(fresh.code, 0, fresh.out);
+    assertEquals(fresh.out.includes("mention effects"), false, fresh.out);
+
+    // A stub on the SPEC-018 signature that still returns its context.
+    const version = `sync-worker/${lang}/${name}/v01`;
+    const stub = lang === "python"
+      ? `${version}/actions/assignFirstName/assignFirstName.py`
+      : `${version}/actions/assignFirstName/assignFirstName.ts`;
+    await Deno.writeTextFile(
+      join(APP, stub),
+      lang === "python"
+        ? "def assignFirstName(context, event, params, meta):\n    return context\n"
+        : 'import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";\n\n' +
+          "export function assignFirstName(context: unknown, _e: unknown, _p: unknown, _m: SyncOperationMeta) {\n  return context;\n}\n",
+    );
+    const { code, out } = await pgfsm([...argv, "--force"], APP);
+    assertEquals(code, 0, out);
+    assertStringIncludes(
+      out,
+      `${name}/v01: 1 action stub(s) don't mention effects`,
+    );
+    assertStringIncludes(out, "return { context: ctx, effects: [] }");
+    assertStringIncludes(out, stub);
+    assertEquals(out.includes("TypeScript sync stub(s)"), false, out);
+  }
 });
 
 Deno.test("a refused add --force writes nothing, and --dry-run shows the refusal (#771)", async () => {

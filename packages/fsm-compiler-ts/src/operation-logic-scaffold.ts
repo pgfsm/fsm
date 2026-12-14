@@ -255,6 +255,25 @@ export async function stubTakesSpec018Signature(
   }
 }
 
+/**
+ * Whether an action stub on disk looks like it returns SPEC-019's envelope
+ * `{ context, effects }`: it mentions `effects` as a whole word. One written
+ * before SPEC-019 returns a bare context, which the engine refuses (a failed
+ * step, SPEC-014). `@pgfsm/cli add --force` lists those (#794). Like
+ * {@linkcode stubTakesSpec018Signature}, a text check: a stub can pass it
+ * and still return the wrong shape.
+ */
+export async function stubReturnsActionEnvelope(
+  stubPath: string,
+): Promise<boolean> {
+  try {
+    return /\beffects\b/.test(await Deno.readTextFile(stubPath));
+  } catch (err) {
+    if (isNotFoundError(err)) return false;
+    throw err;
+  }
+}
+
 /** One `import { names } from "path"` statement in the registry. */
 type SyncOperationImport = { names: string[]; path: string };
 

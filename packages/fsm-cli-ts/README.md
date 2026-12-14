@@ -86,6 +86,11 @@ When `add --force` regenerates an existing version, it also says:
 - **which TypeScript sync stubs use the pre-SPEC-018 signature**, from an older
   compiler. Neither a sync executor nor `@pgfsm/sync-worker` 0.8+ passes those
   arguments: rewrite each as `(context, event, params, meta)`.
+- **which action stubs still return a bare context.** Since SPEC-019 an action
+  returns `{ context, effects }`, and the worker fails the step on anything
+  else. It's a text check (the stub never mentions `effects`), so it's a hint:
+  change `return ctx` to `return { context: ctx, effects: [] }` (Python:
+  `return {"context": ctx, "effects": []}`).
 
 A refused `add` (an existing version without `--force`, or a `--sync-lang` other
 than the version's) writes nothing.

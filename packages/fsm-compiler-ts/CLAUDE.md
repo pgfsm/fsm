@@ -870,13 +870,27 @@ definition's `fsmJsonDigest` differs from the earlier one (the copy next to the
 sync registry, else `fsm/`'s, read before it's overwritten).
 
 After the run, `inspectFsmVersionStubs` lists stub folders (sync kinds and
-actors) the fsm.json no longer has, and TypeScript sync stubs without
-`SyncOperationMeta` (`stubTakesSpec018Signature`). Both reach the caller through
-`onVersionReport` (single-file mode only). `syncOperationNames` and
-`selectRegisterableActors` are exported so the inspection uses exactly the names
-the writers use. Folder mode is unchanged (a version's error is logged and the
-walk goes on), except that more than one `--lang` is now refused before the
-first step.
+actors) the fsm.json no longer has, TypeScript sync stubs without
+`SyncOperationMeta` (`stubTakesSpec018Signature`), and TypeScript and Python
+action stubs that never mention `effects` (`stubReturnsActionEnvelope`, #794:
+most likely still returning a bare context, which SPEC-019's engine refuses).
+Both reach the caller through `onVersionReport` (single-file mode only).
+`syncOperationNames` and `selectRegisterableActors` are exported so the
+inspection uses exactly the names the writers use. Folder mode is unchanged (a
+version's error is logged and the walk goes on), except that more than one
+`--lang` is now refused before the first step.
+
+## Action stubs return SPEC-019's envelope (#794)
+
+Action stubs return `{ context, effects: [] }` and are typed `ActionResult` from
+the sync executor SDK: the TS preamble for `actions` adds
+`import type { ActionResult } from "@pgfsm/sync-worker-sdk"` (the generated
+`deno.json` already maps it, in-process mode included), Python's adds
+`from pgfsm.sync_worker_sdk import ActionResult`. Rust and Go stubs are
+unchanged until their executors exist. Neither SDK was released before protocol
+2.0, so the pins (`^0.1.0`, `>=0.1.0,<0.2`) are already the envelope releases.
+`test/after-compiles-unchanged.test.ts` recompiles the examples that use `after`
+and requires their committed fsm.json.
 
 ## How a project runs the gateway (SPEC-018, #740, #762, #769)
 

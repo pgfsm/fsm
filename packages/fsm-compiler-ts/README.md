@@ -165,6 +165,13 @@ operationName, attempt}`
 takes other arguments must be rewritten to this signature;
 `@pgfsm/cli add --force` lists them.
 
+An action stub returns `{ context, effects }` (SPEC-019), both fields, typed
+`ActionResult` from `@pgfsm/sync-worker-sdk` / `pgfsm.sync_worker_sdk`:
+`context` is the context after the action (the same one to keep it) and
+`effects` its raises and cancels, `[]` for none. A stub written before SPEC-019
+returns a bare context, which fails the step; `@pgfsm/cli add --force` lists
+those too.
+
 Two names of one kind that differ only by case are rejected, since their folders
 would collide on a case-insensitive file system. Code shared by several
 operations can live in a sibling module such as `guards/_shared.ts`; the

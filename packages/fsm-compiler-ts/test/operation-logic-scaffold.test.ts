@@ -44,6 +44,10 @@ const MC_GO =
 
 const TS_SYNC_PREAMBLE =
   'import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";\n\n';
+// An action stub also types its result with the SDK's ActionResult (#794).
+const TS_ACTION_PREAMBLE =
+  'import type { ActionResult } from "@pgfsm/sync-worker-sdk";\n' +
+  TS_SYNC_PREAMBLE;
 
 type Case = {
   lang: OperationLang;
@@ -62,8 +66,8 @@ const cases: Case[] = [
     lang: "typescript",
     kind: "actions",
     name: "sendEmail",
-    expected: TS_SYNC_PREAMBLE +
-      '// Action: sendEmail\n// Called in a sync executor or in-process (SPEC-018) with the instance\'s\n// context, the event being processed, this action\'s params and read-only\n// meta. Return { context, effects } (SPEC-019), both: the context after\n// this action (the same one to keep it) and its effects, [] for none, e.g.\n// { type: "raise", event: { type: "CHECK" } } or, delayed,\n// { type: "raise", event: { type: "TICK" }, delay: 1000, id: "tick" } and\n// { type: "cancel", sendId: "tick" }. Pure: no database or I/O here (use an\n// invoked actor for that).\nexport function sendEmail(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): any {\n  // TODO: implement\n  return { context, effects: [] };\n}\n',
+    expected: TS_ACTION_PREAMBLE +
+      '// Action: sendEmail\n// Called in a sync executor or in-process (SPEC-018) with the instance\'s\n// context, the event being processed, this action\'s params and read-only\n// meta. Return { context, effects } (SPEC-019), both: the context after\n// this action (the same one to keep it) and its effects, [] for none, e.g.\n// { type: "raise", event: { type: "CHECK" } } or, delayed,\n// { type: "raise", event: { type: "TICK" }, delay: 1000, id: "tick" } and\n// { type: "cancel", sendId: "tick" }. Pure: no database or I/O here (use an\n// invoked actor for that).\nexport function sendEmail(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): ActionResult {\n  // TODO: implement\n  return { context, effects: [] };\n}\n',
   },
   {
     lang: "typescript",
@@ -91,8 +95,8 @@ const cases: Case[] = [
     lang: "python",
     kind: "actions",
     name: "sendEmail",
-    expected:
-      '# Action: sendEmail\n# Called by the sync executor (SPEC-018) with the instance\'s context, the\n# event being processed, this action\'s params and read-only meta\n# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return {"context": ...,\n# "effects": [...]} (SPEC-019), both: the context after this action (the same\n# one to keep it) and its effects, [] for none, e.g.\n# {"type": "raise", "event": {"type": "CHECK"}} or, delayed,\n# {"type": "raise", "event": {"type": "TICK"}, "delay": 1000, "id": "tick"}\n# and {"type": "cancel", "sendId": "tick"}. Pure: no database or I/O here (use\n# an invoked actor for that). `async def` works too.\ndef sendEmail(context, event, params, meta):\n    # TODO: implement\n    return {"context": context, "effects": []}\n',
+    expected: "from pgfsm.sync_worker_sdk import ActionResult\n\n\n" +
+      '# Action: sendEmail\n# Called by the sync executor (SPEC-018) with the instance\'s context, the\n# event being processed, this action\'s params and read-only meta\n# (pgfsm.sync_worker_sdk.SyncOperationMeta). Return {"context": ...,\n# "effects": [...]} (SPEC-019), both: the context after this action (the same\n# one to keep it) and its effects, [] for none, e.g.\n# {"type": "raise", "event": {"type": "CHECK"}} or, delayed,\n# {"type": "raise", "event": {"type": "TICK"}, "delay": 1000, "id": "tick"}\n# and {"type": "cancel", "sendId": "tick"}. Pure: no database or I/O here (use\n# an invoked actor for that). `async def` works too.\ndef sendEmail(context, event, params, meta) -> ActionResult:\n    # TODO: implement\n    return {"context": context, "effects": []}\n',
   },
   {
     lang: "python",
@@ -221,7 +225,7 @@ for (const { lang, kind, name, expected } of cases) {
 }
 
 const ACTION_STUB = (name: string) =>
-  `// Action: ${name}\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this action's params and read-only\n// meta. Return { context, effects } (SPEC-019), both: the context after\n// this action (the same one to keep it) and its effects, [] for none, e.g.\n// { type: "raise", event: { type: "CHECK" } } or, delayed,\n// { type: "raise", event: { type: "TICK" }, delay: 1000, id: "tick" } and\n// { type: "cancel", sendId: "tick" }. Pure: no database or I/O here (use an\n// invoked actor for that).\nexport function ${name}(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): any {\n  // TODO: implement\n  return { context, effects: [] };\n}\n`;
+  `// Action: ${name}\n// Called in a sync executor or in-process (SPEC-018) with the instance's\n// context, the event being processed, this action's params and read-only\n// meta. Return { context, effects } (SPEC-019), both: the context after\n// this action (the same one to keep it) and its effects, [] for none, e.g.\n// { type: "raise", event: { type: "CHECK" } } or, delayed,\n// { type: "raise", event: { type: "TICK" }, delay: 1000, id: "tick" } and\n// { type: "cancel", sendId: "tick" }. Pure: no database or I/O here (use an\n// invoked actor for that).\nexport function ${name}(\n  context: any,\n  event: any,\n  params: any,\n  meta: SyncOperationMeta,\n): ActionResult {\n  // TODO: implement\n  return { context, effects: [] };\n}\n`;
 
 Deno.test("renderOperationModule - multiple stubs keep a blank-line separator between them, single trailing newline at the end", () => {
   const out = renderOperationModule("typescript", "actions", [
@@ -230,7 +234,8 @@ Deno.test("renderOperationModule - multiple stubs keep a blank-line separator be
   ]);
   assertEquals(
     out,
-    TS_SYNC_PREAMBLE + ACTION_STUB("sendEmail") + "\n" + ACTION_STUB("sendSms"),
+    TS_ACTION_PREAMBLE + ACTION_STUB("sendEmail") + "\n" +
+      ACTION_STUB("sendSms"),
   );
 });
 
