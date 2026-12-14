@@ -22,6 +22,7 @@
 // executors (milestone 2) join as more ways.
 
 import { assert, assertEquals } from "@std/assert";
+import { type AnyStateMachine, createActor, raise } from "xstate";
 // @ts-types="@types/pg"
 import { Pool } from "pg";
 
@@ -147,6 +148,14 @@ const SCENARIOS: Scenario[] = [
     done: (row) => row.status === "done",
   },
   {
+    // Action effects (SPEC-019, #795): immediate raises in XState's order with
+    // done.state, a delayed raise replaced by id, one cancelled by id, and
+    // one raised and cancelled in the same macrostep. See EFFECTS_LOG.
+    name: "effects",
+    events: [{ type: "EFFECTS" }, { type: "REPLACE" }, { type: "CANCEL" }],
+    done: stateHas("Pinged"),
+  },
+  {
     // A guard that always throws: status error after 3 attempts (SPEC-014).
     name: "handler-error",
     events: [{ type: "BREAK" }],
@@ -175,6 +184,30 @@ const SCENARIOS: Scenario[] = [
     done: (r) => r.status === "error",
     executorsOnly: true,
   },
+];
+
+// The effects scenario's context.log: each action logs its name, logEvent the
+// events. Between raiseX2 and scheduleTimers, the events the internal queue
+// gave: XState's order (checked against XState below). Then Timers' entry;
+// REPLACE's replacePing and CANCEL's cancelPong; DUP once, with the second
+// raise's n (one id in one macrostep keeps the latest); and PING once, with
+// REPLACE's n. LOST (raised and cancelled in one macrostep), PONG (cancelled)
+// and PING n 1 (replaced) never fire.
+const EFFECTS_LOG = [
+  "exit:Idle",
+  "raiseT",
+  "raiseX1",
+  "raiseX2",
+  "T",
+  "X1",
+  "done:R1",
+  "X2",
+  "scheduleTimers",
+  "rescheduleTimers",
+  "replacePing",
+  "cancelPong",
+  "DUP:2",
+  "PING:2",
 ];
 
 // --- What the archive wrote, normalized ---
@@ -442,6 +475,49 @@ async function runScenario(
   return await snapshot(pool, id);
 }
 
+Deno.test("SPEC-019 conformance: XState's internal queue order for the effects scenario (#795)", async () => {
+  // conformanceMain itself, with XState's raise() for the three actions whose
+  // effect is an immediate raise. Imported by a computed specifier: machine.ts
+  // isn't written to type-check (its fsm-specific invoke fields and output
+  // functions).
+  const { machine: mainMachine } = await import(
+    String(new URL("../fsm/conformanceMain/v01/machine.ts", import.meta.url))
+  ) as { machine: AnyStateMachine };
+  const seen: string[] = [];
+  const actor = createActor(
+    mainMachine.provide({
+      actions: {
+        raiseT: raise({ type: "T" }),
+        raiseX1: raise({ type: "X1" }),
+        raiseX2: raise({ type: "X2" }),
+      },
+    }),
+    {
+      inspect: (ev) => {
+        if (ev.type === "@xstate.microstep") {
+          seen.push((ev as unknown as { event: { type: string } }).event.type);
+        }
+      },
+    },
+  );
+  actor.start();
+  actor.send({ type: "EFFECTS" });
+  const state = actor.getSnapshot().value;
+  actor.stop();
+  assertEquals(state, "Timers");
+  const internal = seen.slice(seen.indexOf("EFFECTS") + 1).filter((t) =>
+    t !== "xstate.stop"
+  );
+  const tags = internal.map((t) =>
+    t === "xstate.done.state.conformanceMain.Fx.R1" ? "done:R1" : t
+  );
+  const from = EFFECTS_LOG.indexOf("raiseX2") + 1;
+  assertEquals(
+    tags,
+    EFFECTS_LOG.slice(from, EFFECTS_LOG.indexOf("scheduleTimers")),
+  );
+});
+
 Deno.test({
   name:
     "SPEC-018 conformance: in-process, TypeScript and Python executors leave the same rows (#744)",
@@ -492,6 +568,36 @@ Deno.test({
       if (dump) {
         await Deno.writeTextFile(dump, JSON.stringify(results, null, 2));
       }
+
+      await t.step(
+        "effects: XState's order, replaced and cancelled raises (#795)",
+        () => {
+          for (const [way, mine] of Object.entries(results)) {
+            const effects = mine?.effects as {
+              instance: { context: { log: string[] }; delayed: unknown };
+              events: { event_name: string; event_data: unknown }[];
+            } | undefined;
+            if (!effects) continue;
+            // What fired, in order: the log never shows PONG, LOST or PING 1.
+            assertEquals(effects.instance.context.log, EFFECTS_LOG, way);
+            // Nothing is left scheduled.
+            assertEquals(effects.instance.delayed, [], way);
+            // The event log records a delayed send when it's scheduled (and
+            // keeps it when it's cancelled or replaced later), so PONG and PING
+            // n 1 are there. LOST and DUP n 1 never are: their macrostep netted
+            // them out before anything was scheduled.
+            const sends = effects.events.map((e) =>
+              `${e.event_name}${JSON.stringify(e.event_data)}`
+            );
+            for (const never of ["LOST", 'DUP{"n":1}']) {
+              assert(
+                !sends.some((s) => s.startsWith(never)),
+                `${way}: ${never} was scheduled`,
+              );
+            }
+          }
+        },
+      );
 
       await t.step("every way left the same rows", () => {
         const baseline = results["in-process"];

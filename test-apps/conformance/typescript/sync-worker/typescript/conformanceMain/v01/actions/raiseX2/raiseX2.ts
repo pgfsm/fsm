@@ -1,0 +1,17 @@
+// deno-lint-ignore-file no-explicit-any
+import type { SyncOperationMeta } from "../../sync-operation-registry.generated.ts";
+
+// Action: raiseX2 — SPEC-019's conformance scenario (#795). Appends its name to
+// context.log and raises X2 immediately (S2's entry).
+// Must behave exactly like test-apps/conformance/python's raiseX2.
+export function raiseX2(
+  context: any,
+  _event: any,
+  _params: any,
+  _meta: SyncOperationMeta,
+): any {
+  return {
+    context: { ...context, log: [...(context?.log ?? []), "raiseX2"] },
+    effects: [{ type: "raise", event: { type: "X2" } }],
+  };
+}

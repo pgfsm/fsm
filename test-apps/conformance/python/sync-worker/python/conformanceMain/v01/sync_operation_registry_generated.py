@@ -4,7 +4,15 @@ from .actions.addFromEvent.addFromEvent import addFromEvent
 from .actions.double.double import double
 from .actions.slowAction.slowAction import slowAction
 from .actions.tooSlowAction.tooSlowAction import tooSlowAction
+from .actions.raiseT.raiseT import raiseT
 from .actions.keepOutput.keepOutput import keepOutput
+from .actions.logEvent.logEvent import logEvent
+from .actions.raiseX1.raiseX1 import raiseX1
+from .actions.raiseX2.raiseX2 import raiseX2
+from .actions.scheduleTimers.scheduleTimers import scheduleTimers
+from .actions.rescheduleTimers.rescheduleTimers import rescheduleTimers
+from .actions.replacePing.replacePing import replacePing
+from .actions.cancelPong.cancelPong import cancelPong
 from .guards.alwaysThrows.alwaysThrows import alwaysThrows
 from .guards.isFalse.isFalse import isFalse
 from .guards.isTrue.isTrue import isTrue
@@ -20,7 +28,7 @@ from .outputs.Producing_Made.Producing_Made import Producing_Made
 FSM_DEFINITION = {
     "fsm_name": "conformanceMain",
     "fsm_version": "v01",
-    "fsm_json_sha256": "0481a648da95a192bdd319b48dfaedbd72d7823962916bb3145025a1efe3ecde",
+    "fsm_json_sha256": "1a7b2822b263394146596e7a3659b94237c4b2e7a8aa5579f53d5662a5afb066",
 }
 
 # pgfsm.sync_worker_sdk.SyncOperationRegistration entries.
@@ -69,9 +77,73 @@ SYNC_OPERATION_REGISTRATIONS = [
         "fsm_name": "conformanceMain",
         "fsm_version": "v01",
         "sync_operation_type": "action",
+        "sync_operation_name": "raiseT",
+        "sync_operation_language": "python",
+        "handler": raiseT,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
         "sync_operation_name": "keepOutput",
         "sync_operation_language": "python",
         "handler": keepOutput,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "logEvent",
+        "sync_operation_language": "python",
+        "handler": logEvent,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "raiseX1",
+        "sync_operation_language": "python",
+        "handler": raiseX1,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "raiseX2",
+        "sync_operation_language": "python",
+        "handler": raiseX2,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "scheduleTimers",
+        "sync_operation_language": "python",
+        "handler": scheduleTimers,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "rescheduleTimers",
+        "sync_operation_language": "python",
+        "handler": rescheduleTimers,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "replacePing",
+        "sync_operation_language": "python",
+        "handler": replacePing,
+    },
+    {
+        "fsm_name": "conformanceMain",
+        "fsm_version": "v01",
+        "sync_operation_type": "action",
+        "sync_operation_name": "cancelPong",
+        "sync_operation_language": "python",
+        "handler": cancelPong,
     },
     {
         "fsm_name": "conformanceMain",

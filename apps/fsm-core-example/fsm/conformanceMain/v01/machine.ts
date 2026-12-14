@@ -27,6 +27,18 @@ import { createMachine } from "xstate";
 //           context.made. END reaches the top-level final Ended (a static
 //           output), and the machine's output function reads it from the
 //           done event.
+// EFFECTS   action effects (SPEC-019, #795): each action's code returns
+//           { context, effects }, appending its own name to context.log;
+//           logEvent appends params.tag (and eventPayload.n) when an event
+//           is handled. EFFECTS' raiseT raises T; entering Fx, F1's raiseX1
+//           raises X1 and S2's raiseX2 raises X2, and F1 being final gives
+//           done.state for R1: XState's internal queue order is T, X1,
+//           done.state.R1, X2. X2 enters Timers: scheduleTimers schedules
+//           PING (n 1), PONG, DUP (n 1) and LOST by id; rescheduleTimers, in
+//           the same macrostep, raises DUP (n 2) under DUP's id and cancels
+//           LOST. REPLACE's replacePing schedules PING (n 2) under PING's id,
+//           so only it fires; CANCEL's cancelPong cancels PONG. PING ends it
+//           in Pinged, which logs any late PING, PONG, DUP or LOST.
 export const machine = createMachine({
   id: "conformanceMain",
   initial: "Idle",
@@ -56,6 +68,7 @@ export const machine = createMachine({
         SLOW: { target: "AfterSlow", actions: [{ type: "slowAction" }] },
         TOO_SLOW: { target: "AfterSlow", actions: [{ type: "tooSlowAction" }] },
         OUTPUT: "Producing",
+        EFFECTS: { target: "Fx", actions: [{ type: "raiseT" }] },
       },
     },
     Ordered: {
@@ -152,6 +165,52 @@ export const machine = createMachine({
     },
     Produced: { on: { END: "Ended" } },
     Ended: { type: "final", output: { ended: true } },
+    Fx: {
+      type: "parallel",
+      on: {
+        T: { actions: [{ type: "logEvent", params: { tag: "T" } }] },
+        X1: { actions: [{ type: "logEvent", params: { tag: "X1" } }] },
+        X2: {
+          target: "Timers",
+          actions: [{ type: "logEvent", params: { tag: "X2" } }],
+        },
+      },
+      states: {
+        R1: {
+          initial: "F1",
+          states: { F1: { type: "final", entry: [{ type: "raiseX1" }] } },
+          onDone: {
+            actions: [{ type: "logEvent", params: { tag: "done:R1" } }],
+          },
+        },
+        R2: {
+          initial: "S2",
+          states: { S2: { entry: [{ type: "raiseX2" }] } },
+        },
+      },
+    },
+    Timers: {
+      entry: [{ type: "scheduleTimers" }, { type: "rescheduleTimers" }],
+      on: {
+        REPLACE: { actions: [{ type: "replacePing" }] },
+        CANCEL: { actions: [{ type: "cancelPong" }] },
+        PING: {
+          target: "Pinged",
+          actions: [{ type: "logEvent", params: { tag: "PING" } }],
+        },
+        PONG: { actions: [{ type: "logEvent", params: { tag: "PONG" } }] },
+        DUP: { actions: [{ type: "logEvent", params: { tag: "DUP" } }] },
+        LOST: { actions: [{ type: "logEvent", params: { tag: "LOST" } }] },
+      },
+    },
+    Pinged: {
+      on: {
+        PING: { actions: [{ type: "logEvent", params: { tag: "PING" } }] },
+        PONG: { actions: [{ type: "logEvent", params: { tag: "PONG" } }] },
+        DUP: { actions: [{ type: "logEvent", params: { tag: "DUP" } }] },
+        LOST: { actions: [{ type: "logEvent", params: { tag: "LOST" } }] },
+      },
+    },
     Broken: {},
     AfterSlow: {
       entry: [{ type: "logStep", params: { tag: "entry:AfterSlow" } }],
