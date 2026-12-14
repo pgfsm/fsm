@@ -355,12 +355,13 @@ BEGIN
 		END IF;
 
 		-- The internal queue, drained before the macrostep ends. A done.state
-		-- event's output (#781) becomes its eventPayload, as the worker does.
+		-- event's output (#781) becomes its eventPayload, as the worker does,
+		-- and its fsmOrder (the worker's ordering tag, #779) is dropped.
 		internal_queue := internal_queue || COALESCE((
 			SELECT jsonb_agg(
 				CASE WHEN e.ev ? 'source'
-					THEN (e.ev - 'source') || jsonb_build_object('eventPayload', e.ev #> '{source,output}')
-					ELSE e.ev
+					THEN (e.ev - 'source' - 'fsmOrder') || jsonb_build_object('eventPayload', e.ev #> '{source,output}')
+					ELSE e.ev - 'fsmOrder'
 				END ORDER BY e.n)
 			FROM jsonb_array_elements(microstep_result->'raised_events') WITH ORDINALITY AS e(ev, n)
 		), '[]'::jsonb);

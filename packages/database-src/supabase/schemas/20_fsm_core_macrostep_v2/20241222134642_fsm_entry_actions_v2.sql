@@ -797,8 +797,8 @@ RETURNS JSONB AS $$
 -- state_node_set is the active states after exitStates (exit_states_v2).
 -- Returns states_to_enter, entry_actions, initial_actions, state_node_set
 -- (mutStateNodeSet afterwards, sorted), raised_events
--- ([{eventType: xstate.done.state.<state id>}], without a final state's
--- output, a function that isn't in fsm.json) and done (a final state was
+-- ([{eventType: xstate.done.state.<state id>, fsmOrder}], without a final
+-- state's output, a function that isn't in fsm.json) and done (a final state was
 -- entered and no enclosing state is left to finish: the machine itself is
 -- done).
 DECLARE
@@ -888,9 +888,16 @@ BEGIN
         -- states entered up to this one (XState resolves each state's actions
         -- before the next is entered), sets the event's eventPayload to it and
         -- drops `source`.
+        -- Every done.state event carries fsmOrder, the fsm_order of the final
+        -- state whose entry raised it (SPEC-019, #779): XState runs that
+        -- state's entry actions before pushing the event, so an event a later
+        -- state's entry action raises comes after it, and one an earlier
+        -- state's comes before. The worker places the events its actions
+        -- raise by it, and drops it; it is not part of the event.
         IF has_parent AND parent.type = 'compound' THEN
             raised_events := raised_events || jsonb_build_array(
-                jsonb_build_object('eventType', 'xstate.done.state.' || parent.id)
+                jsonb_build_object('eventType', 'xstate.done.state.' || parent.id,
+                                   'fsmOrder', state_to_enter.fsm_order)
                 || CASE
                     WHEN state_to_enter.output IS NOT NULL OR state_to_enter.output_name IS NOT NULL THEN
                         jsonb_build_object('source',
@@ -916,7 +923,9 @@ BEGIN
             AND fsm_core.is_in_final_state_v2(mut_state_node_set, ancestor_marker.computed_state_key_ltree::TEXT, fsm_name_param, fsm_version_param)
         LOOP
             completed_nodes := array_append(completed_nodes, ancestor_marker.computed_state_key_ltree::TEXT);
-            raised_events := raised_events || jsonb_build_array(jsonb_build_object('eventType', 'xstate.done.state.' || ancestor_marker.id));
+            raised_events := raised_events || jsonb_build_array(jsonb_build_object(
+                'eventType', 'xstate.done.state.' || ancestor_marker.id,
+                'fsmOrder', state_to_enter.fsm_order));
             -- ancestorMarker = ancestorMarker.parent
             SELECT * INTO ancestor_marker FROM fsm_core.fsm_states fs
             WHERE fs.fsm_name = fsm_name_param
