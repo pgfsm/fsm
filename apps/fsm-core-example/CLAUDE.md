@@ -164,7 +164,8 @@ Scenarios: exit/transition/entry/initial order and context threading, then
 guard (`BREAK`); a 600 ms action (`SLOW`); final-state and machine output
 functions (`OUTPUT`, `MAKE`, `END`, #781: `Producing.Made`'s output reaches
 `onDone`, and the machine's output reads the top-level `Ended`'s static output
-from its done event). Executor ways only: the executor SIGKILLed mid-call and
+from its done event); action effects (`EFFECTS`, `REPLACE`, `CANCEL`, SPEC-019,
+#795: see below). Executor ways only: the executor SIGKILLed mid-call and
 restarted within the grace period must end like in-process `SLOW`; a call past
 the 1.5 s deadline (`TOO_SLOW`) must fail the same way in both executors.
 
@@ -177,5 +178,28 @@ out.
 
 In `Regions`, `GO` moves both regions in one microstep, as in XState: R1 to `B`
 and R2, through its unguarded fallback after a false guard, to `Y` (#759).
+
+In the effects scenario each named action's code returns `{ context, effects }`:
+
+- `raiseT`, `raiseX1` and `raiseX2` raise immediately;
+- `scheduleTimers` and `rescheduleTimers` schedule and cancel by id;
+- `replacePing` replaces a pending raise;
+- `cancelPong` cancels one.
+
+Each appends its name to `context.log`, and `logEvent` logs each event handled.
+`context.log` must equal `EFFECTS_LOG` in every way:
+
+- immediate raises from a transition action and two entry actions reach the
+  internal queue in XState's order with a region's `done.state` (T, X1,
+  `done.state` R1, X2). A test without a database runs the same machine in
+  XState, with `raise()` for the three raising actions, to check that order.
+- a delayed raise replaced by id in a later macrostep fires once, with the new
+  payload;
+- one cancelled by id never fires;
+- one raised and cancelled in the same macrostep, and the first of two raises
+  under one id there, are never scheduled.
+
+The event log records each delayed send when it's scheduled and keeps the row
+after a cancel or replace, so the suite looks for the netted ones only.
 
 CI runs it after the SPEC-018 CLI project test, in the same job.

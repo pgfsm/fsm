@@ -4,7 +4,15 @@ import { addFromEvent } from "./actions/addFromEvent/addFromEvent.ts";
 import { double } from "./actions/double/double.ts";
 import { slowAction } from "./actions/slowAction/slowAction.ts";
 import { tooSlowAction } from "./actions/tooSlowAction/tooSlowAction.ts";
+import { raiseT } from "./actions/raiseT/raiseT.ts";
 import { keepOutput } from "./actions/keepOutput/keepOutput.ts";
+import { logEvent } from "./actions/logEvent/logEvent.ts";
+import { raiseX1 } from "./actions/raiseX1/raiseX1.ts";
+import { raiseX2 } from "./actions/raiseX2/raiseX2.ts";
+import { scheduleTimers } from "./actions/scheduleTimers/scheduleTimers.ts";
+import { rescheduleTimers } from "./actions/rescheduleTimers/rescheduleTimers.ts";
+import { replacePing } from "./actions/replacePing/replacePing.ts";
+import { cancelPong } from "./actions/cancelPong/cancelPong.ts";
 import { alwaysThrows } from "./guards/alwaysThrows/alwaysThrows.ts";
 import { isFalse } from "./guards/isFalse/isFalse.ts";
 import { isTrue } from "./guards/isTrue/isTrue.ts";
@@ -54,7 +62,7 @@ export const FSM_DEFINITION: FsmDefinitionDigest = {
   fsmName: "conformanceMain",
   fsmVersion: "v01",
   fsmJsonSha256:
-    "0481a648da95a192bdd319b48dfaedbd72d7823962916bb3145025a1efe3ecde",
+    "1a7b2822b263394146596e7a3659b94237c4b2e7a8aa5579f53d5662a5afb066",
 };
 
 export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
@@ -102,9 +110,73 @@ export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
     fsmName: "conformanceMain",
     fsmVersion: "v01",
     syncOperationType: "action",
+    syncOperationName: "raiseT",
+    syncOperationLanguage: "typescript",
+    handler: raiseT,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
     syncOperationName: "keepOutput",
     syncOperationLanguage: "typescript",
     handler: keepOutput,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "logEvent",
+    syncOperationLanguage: "typescript",
+    handler: logEvent,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "raiseX1",
+    syncOperationLanguage: "typescript",
+    handler: raiseX1,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "raiseX2",
+    syncOperationLanguage: "typescript",
+    handler: raiseX2,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "scheduleTimers",
+    syncOperationLanguage: "typescript",
+    handler: scheduleTimers,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "rescheduleTimers",
+    syncOperationLanguage: "typescript",
+    handler: rescheduleTimers,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "replacePing",
+    syncOperationLanguage: "typescript",
+    handler: replacePing,
+  },
+  {
+    fsmName: "conformanceMain",
+    fsmVersion: "v01",
+    syncOperationType: "action",
+    syncOperationName: "cancelPong",
+    syncOperationLanguage: "typescript",
+    handler: cancelPong,
   },
   {
     fsmName: "conformanceMain",
