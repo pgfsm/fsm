@@ -30,9 +30,11 @@ import { createMachine } from "xstate";
 // EFFECTS   action effects (SPEC-019, #795): each action's code returns
 //           { context, effects }, appending its own name to context.log;
 //           logEvent appends params.tag (and eventPayload.n) when an event
-//           is handled. EFFECTS' raiseT raises T; entering Fx, F1's raiseX1
+//           is handled. EFFECTS' raiseT raises UNHANDLED, which nothing
+//           handles (dropped without error), then T; entering Fx, F1's raiseX1
 //           raises X1 and S2's raiseX2 raises X2, and F1 being final gives
-//           done.state for R1: XState's internal queue order is T, X1,
+//           done.state for R1: XState's internal queue order is UNHANDLED
+//           (dropped), T, X1,
 //           done.state.R1, X2. X2 enters Timers: scheduleTimers schedules
 //           PING (n 1), PONG, DUP (n 1) and LOST by id; rescheduleTimers, in
 //           the same macrostep, raises DUP (n 2) under DUP's id and cancels
