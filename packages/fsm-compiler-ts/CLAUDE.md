@@ -1002,13 +1002,16 @@ if the build ever fails type-checking that file, that's the first place to look.
 
 - **`machine.ts`:** `compileMachineFile` step 0, `assertOnlyNamedReferences`
   (`named-references.ts`), refuses guards and actions `toJSON()` would drop
-  (higher-order guards, `stateIn`, inline built-ins, inline functions), from the
-  raw `machine.config`. Step 8, `addMissingTargets`, writes `target: []` on
-  targetless transitions (`onDone: { actions }`): `toJSON()` leaves `target`
-  out, the schema requires it, and the database loads a missing target and `[]`
-  the same way. Step 9, `assertFsmJsonMatchesSchema` (`fsm-json-schema.ts`),
-  fails the compile when the result doesn't match `fsm.machine.schema.v3.json`.
-  Both throw before anything is written.
+  (higher-order guards, `stateIn`, inline built-ins, inline functions, and a
+  named reference whose `params` is a function (#588): the implementation would
+  get `{}`, and it already receives the context and event a mapper would read),
+  from the raw `machine.config`. Static `params` objects pass. Step 8,
+  `addMissingTargets`, writes `target: []` on targetless transitions
+  (`onDone: { actions }`): `toJSON()` leaves `target` out, the schema requires
+  it, and the database loads a missing target and `[]` the same way. Step 9,
+  `assertFsmJsonMatchesSchema` (`fsm-json-schema.ts`), fails the compile when
+  the result doesn't match `fsm.machine.schema.v3.json`. Both throw before
+  anything is written.
 - **A `.json` input** skips compiling, so `assertValidFsmJsonInput` runs the
   schema and then `assertFsmJsonOnlyNamedReferences` (what `toJSON()` left
   behind: `null`, `{ "type": "" }`, `xstate.*` other than the `after` pair) in

@@ -7,7 +7,10 @@
  * bare `{ type }` in entry/exit, or `null` in a transition's actions, which
  * the compiler then removes. So the raw machine config is checked before
  * compiling: every guard and action must be a string or a `{ type, params? }`
- * object, never a function.
+ * object, never a function, and its `params` must be data, never a function
+ * (#588): `toJSON()` drops a params mapper too, so the implementation would
+ * get `{}`. A mapper sees only `{ context, event }`, which the implementation
+ * already receives, so nothing is lost by computing the value there instead.
  *
  * The `raise`/`cancel` pair XState generates for `after` is not in the
  * config (XState adds it on the StateNode), so it is never refused.
@@ -38,6 +41,8 @@ const NAMED_ACTION =
 const EFFECTS_ACTION =
   "a named action that returns { effects: [...] } (SPEC-019)";
 const NOT_SUPPORTED = "not supported yet";
+const STATIC_PARAMS =
+  "static params, or compute the value in the named implementation from its context and event arguments";
 
 /** Built-in action creators by the `type` XState gives their action. */
 const BUILT_IN_ACTIONS: Record<string, { form: string; suggestion: string }> = {
@@ -68,7 +73,7 @@ export function assertOnlyNamedReferences(machineConfig: unknown): void {
     `  - ${f.state}, ${f.where}: ${f.form}. Use ${f.suggestion}.`
   );
   throw new Error(
-    `The machine uses guards or actions that fsm.json can't hold: XState's toJSON() drops them, so they would silently not run (#786).\n${
+    `The machine uses guards or actions that fsm.json can't hold: XState's toJSON() drops them, so they would silently not run, or run with params {} (#786, #588).\n${
       lines.join("\n")
     }`,
   );
@@ -149,7 +154,9 @@ function describeGuard(
   guard: unknown,
 ): { form: string; suggestion: string } | undefined {
   if (guard === undefined || typeof guard === "string") return undefined;
-  if (isPlainObject(guard) && typeof guard.type === "string") return undefined;
+  if (isPlainObject(guard) && typeof guard.type === "string") {
+    return describeParams("guard", guard);
+  }
   if (typeof guard === "function") {
     const fn = guard as {
       name?: string;
@@ -170,6 +177,18 @@ function describeGuard(
   return { form: `guard ${JSON.stringify(guard)}`, suggestion: NAMED_GUARD };
 }
 
+/** #588: a named reference whose params are a function, or undefined. */
+function describeParams(
+  kind: "guard" | "action",
+  reference: Record<string, unknown>,
+): { form: string; suggestion: string } | undefined {
+  if (typeof reference.params !== "function") return undefined;
+  return {
+    form: `${kind} ${reference.type} with a params function`,
+    suggestion: STATIC_PARAMS,
+  };
+}
+
 /** Why an action isn't a named reference, or undefined when it is. */
 function describeAction(
   action: unknown,
@@ -177,7 +196,7 @@ function describeAction(
   if (action === undefined || action === null) return undefined;
   if (typeof action === "string") return undefined;
   if (isPlainObject(action) && typeof action.type === "string") {
-    return undefined;
+    return describeParams("action", action);
   }
   if (typeof action === "function") {
     const type = (action as { type?: unknown }).type;
