@@ -36,6 +36,8 @@ export function startFSMWorkerWithDBLock(
   signal?: AbortSignal,
   onStop?: () => void,
   syncOperationRetry?: SyncOperationRetryOptions,
+  /** Saved as the instance's `worker_locked_by`: the fsmlet's id (#812). */
+  lockedBy?: string,
 ): Promise<{ status: "success" | "fail"; message: string }> {
   return engine.startFSMWorkerWithDBLock(
     deps,
@@ -46,5 +48,6 @@ export function startFSMWorkerWithDBLock(
     signal,
     onStop,
     syncOperationRetry,
+    lockedBy,
   );
 }

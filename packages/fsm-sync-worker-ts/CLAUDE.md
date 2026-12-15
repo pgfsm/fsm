@@ -345,8 +345,8 @@ in a step (the database, pgmq, the archive) is a platform error.
 
 Nothing else is read for the instance while a step retries, so its events stay
 in order. There's no visibility timeout to extend: only the worker holding the
-instance's lock (`fsm_instance_lock`) reads its queue. A missing guard, delay or
-input mapper is refused at startup (`unimplemented`, #621); the runtime
+instance's lock (`fsm_instance.worker_locked`) reads its queue. A missing guard,
+delay or input mapper is refused at startup (`unimplemented`, #621); the runtime
 fallbacks (guard false, delay sent now, input `null`) remain for callers that
 don't pass registrations to the check. A missing action is skipped.
 
