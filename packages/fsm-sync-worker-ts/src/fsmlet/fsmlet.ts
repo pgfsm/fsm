@@ -250,6 +250,7 @@ export async function startFsmlet(
       controller.signal,
       undefined,
       options?.syncOperationRetry,
+      fsmletId,
     )
       .then((result) => {
         if (result.status === "fail") {

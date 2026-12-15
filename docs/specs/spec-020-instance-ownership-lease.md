@@ -424,13 +424,15 @@ the old worker's cleanup later releases: unlock checks the epoch.
 
 **Migration**
 
-1. Milestone 1 (Option A's fixes, no schema change to the archive): await and
-   log the unlock; record the real fsmlet id as owner; drop the dead table and
-   the advisory-lock wrappers.
+1. Milestone 1 (Option A's fixes, TypeScript only, no fsm_core version): await
+   and log the unlock; record the real fsmlet id as owner.
 2. Milestone 2 (fsm_core minor version, hard cutover): ownership columns, lock /
    renew / unlock / archive / stop changes, visibility reset, unique dispatch
-   index, the sweep; `FSM_CORE_MIN_VERSION` raised; engine and fsmlet changes
-   (§4, §5, §7). Upgrade as in Decision §8.
+   index, the sweep; drop the dead table and the advisory-lock wrappers (§9);
+   `FSM_CORE_MIN_VERSION` raised; engine and fsmlet changes (§4, §5, §7).
+   Upgrade as in Decision §8. The drop rides here rather than in milestone 1: on
+   its own it would need a major version, which every released fsmlet refuses,
+   while here the raised minimum already refuses them.
 3. Milestone 3: SPEC-015 simulation faults and invariants.
 
 **Rollback**

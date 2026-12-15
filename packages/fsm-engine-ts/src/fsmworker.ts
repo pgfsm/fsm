@@ -283,6 +283,12 @@ export async function startFSMWorker(
   }
 }
 
+/**
+ * The lock owner recorded when a caller passes none: one id per process, so a
+ * lock can still be traced to the process that holds it (#812).
+ */
+const PROCESS_LOCK_OWNER = `process-${crypto.randomUUID()}`;
+
 export async function startFSMWorkerWithDBLock(
   deps: DBDeps,
   queueName: string,
@@ -292,8 +298,10 @@ export async function startFSMWorkerWithDBLock(
   signal?: AbortSignal,
   onStop?: () => void,
   syncOperationRetry?: SyncOperationRetryOptions,
+  /** Saved as the instance's `worker_locked_by`: the fsmlet's id (#812). */
+  lockedBy: string = PROCESS_LOCK_OWNER,
 ): Promise<{ status: "success" | "fail"; message: string }> {
-  if (!(await lockFsmInstance(deps, queueName))) {
+  if (!(await lockFsmInstance(deps, queueName, lockedBy))) {
     return {
       status: "fail",
       message:
@@ -301,8 +309,18 @@ export async function startFSMWorkerWithDBLock(
     };
   }
 
-  const cleanup = () => {
-    unlockFsmInstance(deps, queueName);
+  // Never throws: a failed unlock must not become an unhandled rejection,
+  // which exits the process and every other instance's worker with it (#812).
+  // The instance stays locked until a stop clears it (SPEC-020 adds expiry).
+  const cleanup = async () => {
+    try {
+      await unlockFsmInstance(deps, queueName);
+    } catch (error) {
+      logger.error(
+        "Releasing the lock for queue {queueName} failed; it stays locked until the instance is stopped: {error}",
+        { queueName, error },
+      );
+    }
     onStop?.();
   };
   try {
@@ -327,7 +345,7 @@ export async function startFSMWorkerWithDBLock(
       queueName,
     });
   } finally {
-    cleanup();
+    await cleanup();
   }
   return {
     status: "success",

@@ -340,6 +340,7 @@ export async function startSyncWorkerGateway(
         controller.signal,
         undefined,
         options.syncOperationRetry,
+        fsmletId,
       )
         .then((result) => {
           if (result.status === "fail") {

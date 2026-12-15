@@ -12,8 +12,12 @@ export async function lockFsmInstance(
     DatabaseGenerated["fsm_core"]["Functions"]["lock_fsm_instance"]["Args"][
       "input_fsm_instance_id"
     ],
+  /** Who holds the lock: the fsmlet's id, saved as `worker_locked_by` (#812). */
+  input_locked_by:
+    DatabaseGenerated["fsm_core"]["Functions"]["lock_fsm_instance"]["Args"][
+      "input_locked_by"
+    ],
 ): Promise<boolean> {
-  const lockedBy = "some-identifier"; // Replace with actual identifier
   try {
     const LOCK_FSM_INSTANCE_FN = `${FSM_SCHEMA}.lock_fsm_instance`;
     const text = `
@@ -22,7 +26,7 @@ export async function lockFsmInstance(
         $2::text
       ) AS locked;
     `;
-    const values = [input_fsm_instance_id, lockedBy];
+    const values = [input_fsm_instance_id, input_locked_by];
     const res = await deps.db.query<{ locked: boolean }>(text, values);
     return res.rows?.[0]?.locked === true;
   } catch (err) {
