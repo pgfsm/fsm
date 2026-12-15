@@ -416,8 +416,9 @@ function toInputIdentifier(raw: string): string {
  * `<position>.<state id>`, which reordering invokes would silently rebind.
  * Names that collide (ignoring case) throw.
  *
- * Also writes a static root `context` object (a context function is left
- * out, as before), without its `undefined` properties. Throws on a static
+ * Also writes a static root `context` object, without its `undefined`
+ * properties (a context function is left out here; `assertOnlyNamedReferences`
+ * refuses it before compiling, #589). Throws on a static
  * context or input that isn't JSON otherwise (a Date, Map, function...).
  */
 export function addInvokeInputs(

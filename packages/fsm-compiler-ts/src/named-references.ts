@@ -12,6 +12,12 @@
  * get `{}`. A mapper sees only `{ context, event }`, which the implementation
  * already receives, so nothing is lost by computing the value there instead.
  *
+ * A context factory, `context: ({ input }) => ({ ... })`, is refused too
+ * (#589): fsm.json can hold only a static context, so the factory would be
+ * left out and its defaults never applied. A static context with the defaults
+ * does the same job: the context an instance is created with (or a child's
+ * invoke input) is shallow-merged over it (SPEC-013).
+ *
  * The `raise`/`cancel` pair XState generates for `after` is not in the
  * config (XState adds it on the StateNode), so it is never refused.
  *
@@ -41,6 +47,8 @@ const NAMED_ACTION =
 const EFFECTS_ACTION =
   "a named action that returns { effects: [...] } (SPEC-019)";
 const NOT_SUPPORTED = "not supported yet";
+const STATIC_CONTEXT =
+  "a static context object with the defaults, and pass the rest when the instance is created (or through the parent's invoke input): it's shallow-merged over the static context (SPEC-013)";
 const STATIC_PARAMS =
   "static params, or compute the value in the named implementation from its context and event arguments";
 
@@ -58,7 +66,16 @@ const BUILT_IN_ACTIONS: Record<string, { form: string; suggestion: string }> = {
  */
 export function findDroppedForms(machineConfig: unknown): DroppedForm[] {
   const found: DroppedForm[] = [];
-  if (isPlainObject(machineConfig)) visitState(machineConfig, [], found);
+  if (!isPlainObject(machineConfig)) return found;
+  if (typeof machineConfig.context === "function") {
+    found.push({
+      state: "(root)",
+      where: "context",
+      form: "context function",
+      suggestion: STATIC_CONTEXT,
+    });
+  }
+  visitState(machineConfig, [], found);
   return found;
 }
 
@@ -73,7 +90,7 @@ export function assertOnlyNamedReferences(machineConfig: unknown): void {
     `  - ${f.state}, ${f.where}: ${f.form}. Use ${f.suggestion}.`
   );
   throw new Error(
-    `The machine uses guards or actions that fsm.json can't hold: XState's toJSON() drops them, so they would silently not run, or run with params {} (#786, #588).\n${
+    `The machine uses guards, actions or a context that fsm.json can't hold: XState's toJSON() drops them, so they would silently not run, run with params {}, or start without the context's defaults (#786, #588, #589).\n${
       lines.join("\n")
     }`,
   );

@@ -188,11 +188,43 @@ Deno.test("assertOnlyNamedReferences - a params function says to use static para
     () => assertOnlyNamedReferences(machine.config),
     Error,
   );
-  assertStringIncludes(err.message, "(#786, #588)");
+  assertStringIncludes(err.message, "(#786, #588, #589)");
   assertStringIncludes(
     err.message,
     "A, on GO: guard isA with a params function. Use static params, or compute the value in the named implementation from its context and event arguments.",
   );
+});
+
+Deno.test("findDroppedForms - a context function is refused; a static context isn't (#589)", () => {
+  const factory = named.createMachine({
+    id: "m",
+    // deno-lint-ignore no-explicit-any
+    context: ({ input }: any) => ({ ssn: input?.ssn ?? "", score: 0 }),
+    initial: "A",
+    states: { A: {} },
+  });
+  assertEquals(
+    findDroppedForms(factory.config).map((f) =>
+      `${f.state} | ${f.where} | ${f.form}`
+    ),
+    ["(root) | context | context function"],
+  );
+  const err = assertThrows(
+    () => assertOnlyNamedReferences(factory.config),
+    Error,
+  );
+  assertStringIncludes(
+    err.message,
+    "(root), context: context function. Use a static context object with the defaults, and pass the rest when the instance is created",
+  );
+
+  const staticContext = named.createMachine({
+    id: "m",
+    context: { ssn: "", score: 0 },
+    initial: "A",
+    states: { A: {} },
+  });
+  assertEquals(findDroppedForms(staticContext.config), []);
 });
 
 Deno.test("findDroppedForms - every transition place: on (arrays), always, after, onDone, invoke onDone/onError, nested states", () => {
@@ -265,7 +297,7 @@ Deno.test("assertOnlyNamedReferences - one error lists every form, with what to 
     () => assertOnlyNamedReferences(machine.config),
     Error,
   );
-  assertStringIncludes(err.message, "(#786, #588)");
+  assertStringIncludes(err.message, "(#786, #588, #589)");
   assertStringIncludes(
     err.message,
     "A, entry: action raise(...). Use a named action that returns { effects: [...] } (SPEC-019).",

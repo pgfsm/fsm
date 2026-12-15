@@ -1005,8 +1005,11 @@ if the build ever fails type-checking that file, that's the first place to look.
   (higher-order guards, `stateIn`, inline built-ins, inline functions, and a
   named reference whose `params` is a function (#588): the implementation would
   get `{}`, and it already receives the context and event a mapper would read),
-  from the raw `machine.config`. Static `params` objects pass. Step 8,
-  `addMissingTargets`, writes `target: []` on targetless transitions
+  from the raw `machine.config`. Static `params` objects pass. A root context
+  factory, `context: ({ input }) => ({ ... })`, is refused too (#589): only a
+  static context reaches fsm.json, and the context an instance is created with
+  is shallow-merged over it (SPEC-013), so defaults go in a static `context`.
+  Step 8, `addMissingTargets`, writes `target: []` on targetless transitions
   (`onDone: { actions }`): `toJSON()` leaves `target` out, the schema requires
   it, and the database loads a missing target and `[]` the same way. Step 9,
   `assertFsmJsonMatchesSchema` (`fsm-json-schema.ts`), fails the compile when

@@ -72,7 +72,7 @@ export const FSM_DEFINITION: FsmDefinitionDigest = {
   fsmName: "creditCheck",
   fsmVersion: "v03",
   fsmJsonSha256:
-    "baac31449b4c66779d9378d2796dcbb1c2fe20b1839cb11ce8cbb38cfdecb5b9",
+    "ba73a2feee2eede5077663d10f1d0795c3548370f18a7765ebad2b326e5d976e",
 };
 
 export const SYNC_OPERATION_REGISTRATIONS: SyncOperationRegistration[] = [
