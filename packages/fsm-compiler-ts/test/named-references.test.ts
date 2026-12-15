@@ -139,6 +139,62 @@ Deno.test("findDroppedForms - inline built-in actions and inline action function
   );
 });
 
+Deno.test("findDroppedForms - params as a function, on actions and guards, in transitions and entry/exit (#588)", () => {
+  const mapper = ({ context }: { context: unknown }) => ({ c: context });
+  assertEquals(
+    formsIn({
+      entry: [{ type: "doIt", params: mapper }, {
+        type: "doIt",
+        params: { x: 1 },
+      }],
+      exit: { type: "doIt", params: mapper },
+      on: {
+        GO: {
+          target: "B",
+          guard: { type: "isA", params: mapper },
+          actions: { type: "doIt", params: mapper },
+        },
+        OK: { target: "B", guard: { type: "isB", params: { y: 2 } } },
+      },
+      always: [{ guard: { type: "isB", params: mapper }, target: "B" }],
+    }),
+    [
+      "A | entry | action doIt with a params function",
+      "A | exit | action doIt with a params function",
+      "A | on GO | guard isA with a params function",
+      "A | on GO | action doIt with a params function",
+      "A | always | guard isB with a params function",
+    ],
+  );
+});
+
+Deno.test("assertOnlyNamedReferences - a params function says to use static params or compute it in the implementation (#588)", () => {
+  const machine = named.createMachine({
+    id: "m",
+    initial: "A",
+    states: {
+      A: {
+        on: {
+          GO: {
+            target: "B",
+            guard: { type: "isA", params: () => ({ min: 1 }) },
+          },
+        },
+      },
+      B: {},
+    },
+  });
+  const err = assertThrows(
+    () => assertOnlyNamedReferences(machine.config),
+    Error,
+  );
+  assertStringIncludes(err.message, "(#786, #588)");
+  assertStringIncludes(
+    err.message,
+    "A, on GO: guard isA with a params function. Use static params, or compute the value in the named implementation from its context and event arguments.",
+  );
+});
+
 Deno.test("findDroppedForms - every transition place: on (arrays), always, after, onDone, invoke onDone/onError, nested states", () => {
   const machine = createMachine({
     id: "m",
@@ -209,7 +265,7 @@ Deno.test("assertOnlyNamedReferences - one error lists every form, with what to 
     () => assertOnlyNamedReferences(machine.config),
     Error,
   );
-  assertStringIncludes(err.message, "(#786)");
+  assertStringIncludes(err.message, "(#786, #588)");
   assertStringIncludes(
     err.message,
     "A, entry: action raise(...). Use a named action that returns { effects: [...] } (SPEC-019).",
