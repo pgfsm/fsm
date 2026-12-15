@@ -6,8 +6,8 @@
 -- slot; score: most free slots), assigns the entry, and notifies the fsmlet
 -- via pg_notify — all in one transaction.
 --
--- Returns TRUE if an entry was scheduled, FALSE if the queue is empty or
--- no fsmlet has capacity. Safe to call from multiple scheduler replicas
+-- Returns TRUE if an entry was scheduled, FALSE if no pending entry has an
+-- fsmlet that can take it (none pending, none serving it, or no capacity). Safe to call from multiple scheduler replicas
 -- concurrently — FOR UPDATE SKIP LOCKED prevents double-assignment.
 
 CREATE OR REPLACE FUNCTION fsm_core.schedule_next_pending(
@@ -23,13 +23,25 @@ DECLARE
   v_fsm_version       text;
   v_chosen_fsmlet_id  uuid;
 BEGIN
-  -- Step 1: claim the oldest pending entry (SKIP LOCKED = safe for parallel schedulers).
-  SELECT fsm_instance_and_fsm_workerlet_id, fsm_instance_id, fsm_name, fsm_version
+  -- Step 1: claim the oldest pending entry some fsmlet can take now (SKIP
+  -- LOCKED = safe for parallel schedulers). An entry for a version no live
+  -- fsmlet serves, or whose fsmlets are full, is skipped rather than taken:
+  -- taking it would return false and stop schedule_all_pending's drain, so it
+  -- would block every entry behind it, run after run (#749).
+  SELECT e.fsm_instance_and_fsm_workerlet_id, e.fsm_instance_id, e.fsm_name, e.fsm_version
   INTO v_entry_id, v_instance_id, v_fsm_name, v_fsm_version
-  FROM fsm_core.fsm_instance_and_fsm_workerlet
-  WHERE status = 'pending'
-  ORDER BY created_at
-  FOR UPDATE SKIP LOCKED
+  FROM fsm_core.fsm_instance_and_fsm_workerlet e
+  WHERE e.status = 'pending'
+    AND EXISTS (
+      SELECT 1 FROM fsm_core.fsm_workerlet w
+      WHERE w.last_heartbeat > fsm_core.tx_now() - (input_stale_threshold_seconds || ' seconds')::interval
+        AND w.active_workers < w.max_concurrency
+        AND w.fsm_modules @> jsonb_build_array(
+              jsonb_build_object('fsm_name', e.fsm_name, 'fsm_version', e.fsm_version)
+            )
+    )
+  ORDER BY e.created_at
+  FOR UPDATE OF e SKIP LOCKED
   LIMIT 1;
 
   IF v_entry_id IS NULL THEN

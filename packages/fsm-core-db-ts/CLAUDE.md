@@ -25,7 +25,10 @@ protocol live in the root `CLAUDE.md` / `AGENTS.md`.
 - `queue.ts` — pgmq-based event queue management
 - `35_fsm_sync_operation_worker_v1/fsmSyncOperationWorkerlet.ts` —
   `fsm_workerlet` table ops for the fsmlet node-agent (dispatch-queue worker
-  model)
+  model). `deregisterFsmlet` (`deregister_fsmlet`) and
+  `unassignScheduledForFsmlet` (`unassign_scheduled_for_fsmlet`) put the
+  dispatch entries an fsmlet was assigned but hasn't claimed back to `pending`
+  (#749)
 - `35_fsm_sync_operation_worker_v1/fsmctl.ts` — FSM instance lifecycle (list,
   create, get, stop), archive/send events, and dispatch enqueue/resume ops
   (behind `pgfsmctl instance …`, `@pgfsm/ctl`).

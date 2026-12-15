@@ -36,6 +36,7 @@ export {
   fsmletNotifyChannel,
   listActiveFsmlets,
   registerFsmlet,
+  unassignScheduledForFsmlet,
 } from "./35_fsm_sync_operation_worker_v1/fsmSyncOperationWorkerlet.ts";
 export type {
   FsmDispatchEntry,

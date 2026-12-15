@@ -7,6 +7,9 @@ const logger = getLogger(["@pgfsm/db", "workerlet"]);
 const FSM_WORKERLET_TABLE = `${FSM_SCHEMA}.fsm_workerlet`;
 const CLAIM_SCHEDULED_FOR_FSMLET_FN =
   `${FSM_SCHEMA}.claim_scheduled_for_fsmlet`;
+const UNASSIGN_SCHEDULED_FOR_FSMLET_FN =
+  `${FSM_SCHEMA}.unassign_scheduled_for_fsmlet`;
+const DEREGISTER_FSMLET_FN = `${FSM_SCHEMA}.deregister_fsmlet`;
 
 export type FsmModule = { fsm_name: string; fsm_version: string };
 
@@ -82,15 +85,51 @@ export async function fsmletHeartbeat(
   );
 }
 
+/**
+ * Thin wrapper around fsm_core.unassign_scheduled_for_fsmlet() (#749): puts
+ * this fsmlet's 'scheduled' dispatch entries (those it was assigned but hasn't
+ * claimed) back to 'pending', so the scheduler routes them to an fsmlet that
+ * serves their FSM version. Only those of `fsmModules` when given, else all of
+ * them. Returns how many it un-assigned.
+ */
+export async function unassignScheduledForFsmlet(
+  deps: DBDeps,
+  fsmletId: string,
+  fsmModules?: FsmModule[],
+): Promise<number> {
+  const res = await deps.db.query<{ count: number }>(
+    `SELECT ${UNASSIGN_SCHEDULED_FOR_FSMLET_FN}($1::uuid, $2::jsonb) AS count`,
+    [fsmletId, fsmModules === undefined ? null : JSON.stringify(fsmModules)],
+  );
+  const count = res.rows[0]?.count ?? 0;
+  if (count > 0) {
+    logger.info(
+      "Fsmlet {fsmletId}: {count} unclaimed dispatch entries back to pending",
+      { fsmletId, count },
+    );
+  }
+  return count;
+}
+
+/**
+ * Thin wrapper around fsm_core.deregister_fsmlet(): deletes this fsmlet's
+ * fsm_workerlet row and puts the dispatch entries it hadn't claimed yet back to
+ * 'pending', in one transaction (#749). Before fsm_core 1.5.0 they stayed
+ * assigned to an fsmlet that no longer existed.
+ */
 export async function deregisterFsmlet(
   deps: DBDeps,
   fsmletId: string,
 ): Promise<void> {
-  await deps.db.query(
-    `DELETE FROM ${FSM_WORKERLET_TABLE} WHERE fsm_workerlet_id = $1::uuid`,
+  const res = await deps.db.query<{ count: number }>(
+    `SELECT ${DEREGISTER_FSMLET_FN}($1::uuid) AS count`,
     [fsmletId],
   );
-  logger.info("Fsmlet {fsmletId} deregistered", { fsmletId });
+  const count = res.rows[0]?.count ?? 0;
+  logger.info(
+    "Fsmlet {fsmletId} deregistered ({count} unclaimed dispatch entries back to pending)",
+    { fsmletId, count },
+  );
 }
 
 export async function listActiveFsmlets(

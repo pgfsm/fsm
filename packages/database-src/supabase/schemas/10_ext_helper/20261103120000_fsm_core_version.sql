@@ -8,5 +8,5 @@ returns text
 language sql
 immutable
 as $$
-  select '1.4.2'::text
+  select '1.5.0'::text
 $$;

@@ -8,10 +8,11 @@
  * starts calling SQL that a newer fsm_core adds; fsm_core of a later major
  * version is refused too (a major bump means a breaking SQL change).
  */
-// 1.4.2: the engine's SPEC-019 effects cancel scheduled events by sendId
-// (1.4.1, #792) and order raised events by the done.state events' fsmOrder
-// (1.4.2, #779).
-export const FSM_CORE_MIN_VERSION = "1.4.2";
+// 1.5.0: deregisterFsmlet calls deregister_fsmlet, and the gateway
+// unassign_scheduled_for_fsmlet (#749). Before that, 1.4.2: the engine's
+// SPEC-019 effects cancel scheduled events by sendId (1.4.1, #792) and order
+// raised events by the done.state events' fsmOrder (1.4.2, #779).
+export const FSM_CORE_MIN_VERSION = "1.5.0";
 
 /** A pg Pool or PoolClient: anything that runs a parameterless query. */
 export interface FsmCoreQueryable {

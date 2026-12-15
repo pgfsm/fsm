@@ -833,6 +833,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      deregister_fsmlet: { Args: { input_fsmlet_id: string }; Returns: number };
       discard_fsm_macrostep_v2: {
         Args: {
           input_instance_row:
@@ -1587,6 +1588,14 @@ export type Database = {
         }[];
       };
       tx_now: { Args: never; Returns: string };
+      unassign_scheduled_for_fsmlet: {
+        Args: { input_fsm_modules?: Json; input_fsmlet_id: string };
+        Returns: number;
+      };
+      unassign_scheduled_for_stale_fsmlets: {
+        Args: { input_stale_threshold_seconds?: number };
+        Returns: number;
+      };
       unlock_fsm_instance: {
         Args: { input_fsm_instance_id: string };
         Returns: boolean;
