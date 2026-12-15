@@ -22,7 +22,12 @@
 // executors (milestone 2) join as more ways.
 
 import { assert, assertEquals } from "@std/assert";
-import { type AnyStateMachine, createActor, raise } from "xstate";
+import {
+  type AnyStateMachine,
+  createActor,
+  enqueueActions,
+  raise,
+} from "xstate";
 // @ts-types="@types/pg"
 import { Pool } from "pg";
 
@@ -188,7 +193,9 @@ const SCENARIOS: Scenario[] = [
 
 // The effects scenario's context.log: each action logs its name, logEvent the
 // events. Between raiseX2 and scheduleTimers, the events the internal queue
-// gave: XState's order (checked against XState below). Then Timers' entry;
+// gave: XState's order (checked against XState below); raiseT's UNHANDLED,
+// which nothing handles, is dropped without error and logs nothing. Then
+// Timers' entry;
 // REPLACE's replacePing and CANCEL's cancelPong; DUP once, with the second
 // raise's n (one id in one macrostep keeps the latest); and PING once, with
 // REPLACE's n. LOST (raised and cancelled in one macrostep), PONG (cancelled)
@@ -487,7 +494,10 @@ Deno.test("SPEC-019 conformance: XState's internal queue order for the effects s
   const actor = createActor(
     mainMachine.provide({
       actions: {
-        raiseT: raise({ type: "T" }),
+        raiseT: enqueueActions(({ enqueue }) => {
+          enqueue.raise({ type: "UNHANDLED" });
+          enqueue.raise({ type: "T" });
+        }),
         raiseX1: raise({ type: "X1" }),
         raiseX2: raise({ type: "X2" }),
       },
@@ -511,11 +521,13 @@ Deno.test("SPEC-019 conformance: XState's internal queue order for the effects s
   const tags = internal.map((t) =>
     t === "xstate.done.state.conformanceMain.Fx.R1" ? "done:R1" : t
   );
+  // XState takes UNHANDLED first, as a microstep that changes nothing; it
+  // logs nothing, so EFFECTS_LOG doesn't show it.
   const from = EFFECTS_LOG.indexOf("raiseX2") + 1;
-  assertEquals(
-    tags,
-    EFFECTS_LOG.slice(from, EFFECTS_LOG.indexOf("scheduleTimers")),
-  );
+  assertEquals(tags, [
+    "UNHANDLED",
+    ...EFFECTS_LOG.slice(from, EFFECTS_LOG.indexOf("scheduleTimers")),
+  ]);
 });
 
 Deno.test({
@@ -574,12 +586,21 @@ Deno.test({
         () => {
           for (const [way, mine] of Object.entries(results)) {
             const effects = mine?.effects as {
-              instance: { context: { log: string[] }; delayed: unknown };
+              instance: {
+                context: { log: string[] };
+                delayed: unknown;
+                status: string | null;
+                error?: unknown;
+              };
               events: { event_name: string; event_data: unknown }[];
             } | undefined;
             if (!effects) continue;
             // What fired, in order: the log never shows PONG, LOST or PING 1.
             assertEquals(effects.instance.context.log, EFFECTS_LOG, way);
+            // raiseT's UNHANDLED, which nothing handles, was dropped without
+            // error (SPEC-019): the instance is still active.
+            assertEquals(effects.instance.status, "active", way);
+            assertEquals(effects.instance.error ?? null, null, way);
             // Nothing is left scheduled.
             assertEquals(effects.instance.delayed, [], way);
             // The event log records a delayed send when it's scheduled (and

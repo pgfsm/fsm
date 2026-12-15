@@ -181,7 +181,8 @@ and R2, through its unguarded fallback after a false guard, to `Y` (#759).
 
 In the effects scenario each named action's code returns `{ context, effects }`:
 
-- `raiseT`, `raiseX1` and `raiseX2` raise immediately;
+- `raiseT`, `raiseX1` and `raiseX2` raise immediately (`raiseT` first raises
+  `UNHANDLED`, which nothing handles: it's dropped without error);
 - `scheduleTimers` and `rescheduleTimers` schedule and cancel by id;
 - `replacePing` replaces a pending raise;
 - `cancelPong` cancels one.
@@ -191,8 +192,11 @@ Each appends its name to `context.log`, and `logEvent` logs each event handled.
 
 - immediate raises from a transition action and two entry actions reach the
   internal queue in XState's order with a region's `done.state` (T, X1,
-  `done.state` R1, X2). A test without a database runs the same machine in
-  XState, with `raise()` for the three raising actions, to check that order.
+  `done.state` R1, X2), after `UNHANDLED`. A test without a database runs the
+  same machine in XState, with `raise()` for the three raising actions, to check
+  that order; XState takes `UNHANDLED` first as a microstep that changes
+  nothing.
+- every way ends active with no error, so the unhandled raise was dropped;
 - a delayed raise replaced by id in a later macrostep fires once, with the new
   payload;
 - one cancelled by id never fires;

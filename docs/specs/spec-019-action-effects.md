@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                                                                                                                                                                                                                                                   |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Accepted                                                                                                                                                                                                                                                                                                                |
+| Status  | Implemented                                                                                                                                                                                                                                                                                                             |
 | Date    | 2026-12-07                                                                                                                                                                                                                                                                                                              |
 | Authors | Niraj, Claude (Opus 5.5)                                                                                                                                                                                                                                                                                                |
 | Issue   | #787                                                                                                                                                                                                                                                                                                                    |
@@ -266,32 +266,47 @@ envelope would have to be reverted, since 1.x reads `value_json` as the context.
 
 ## Acceptance criteria
 
-- [ ] The compiler refuses inline `raise` and `cancel` (and every #786 form)
+Ticked where a test on `main` covers it; the test is named after each item.
+
+- [x] The compiler refuses inline `raise` and `cancel` (and every #786 form)
       with an error naming state path, event and form; `after` still compiles to
-      the same fsm.json as before.
-- [ ] Generated action stubs, in every language, return the envelope and
-      type-check against their SDK.
-- [ ] An action returning `{ context, effects }` behaves as in section 2; no
+      the same fsm.json as before. (#786, PR #790; `after` compiles unchanged:
+      `after-compiles-unchanged.test.ts`, PR #800.)
+- [x] Generated action stubs, in every language, return the envelope and
+      type-check against their SDK. (PR #800: TypeScript stubs return
+      `ActionResult` from `@pgfsm/sync-worker-sdk`, Python stubs
+      `-> ActionResult` from `pgfsm.sync_worker_sdk`.)
+- [x] An action returning `{ context, effects }` behaves as in section 2; no
       value, a missing `context` or `effects`, a bare context or an unknown key
       fails the step with an error naming the action (SPEC-014 retry, then
-      status `error`).
-- [ ] An immediate raise from an entry action or a transition action is
+      status `error`). (`fsm-engine-ts/test/effects.test.ts`,
+      `fsm-sync-worker-ts/test/step-retry.test.ts`.)
+- [x] An immediate raise from an entry action or a transition action is
       processed before the next external event, as in XState.
-- [ ] Immediate raises and `done.state` events from one microstep reach the
+      (`effects.test.ts`; conformance `effects` scenario.)
+- [x] Immediate raises and `done.state` events from one microstep reach the
       internal queue in XState's order (compared with an XState run).
-- [ ] A raised event nothing handles is dropped without error.
-- [ ] A delayed raise fires after its delay (whole seconds); `cancel(id)` before
-      then removes it; cancelling an unknown id is a no-op.
-- [ ] A delayed raise reusing a pending id replaces it: only the latest fires.
-- [ ] Raise-then-cancel of the same id in one macrostep schedules nothing.
-- [ ] `after` timers scheduled before the upgrade are still cancelled on exit.
-- [ ] Unsupported effect types and invalid effects (`delay` < 0, missing
-      `event.type`) fail the step.
-- [ ] Executor protocol 2.0: a 1.x executor is rejected with `PROTOCOL_VERSION`;
+      (`effects.test.ts`; the conformance suite's XState run, PR #799.)
+- [x] A raised event nothing handles is dropped without error. (Conformance
+      `effects` scenario: `raiseT` also raises `UNHANDLED`, #801.)
+- [x] A delayed raise fires after its delay (whole seconds); `cancel(id)` before
+      then removes it; cancelling an unknown id is a no-op. (Archive pgTAP test,
+      PR #797; conformance `effects` scenario.)
+- [x] A delayed raise reusing a pending id replaces it: only the latest fires.
+      (`effects.test.ts` netting; conformance `PING:2`.)
+- [x] Raise-then-cancel of the same id in one macrostep schedules nothing.
+      (`effects.test.ts` netting; conformance: no `LOST` row.)
+- [x] `after` timers scheduled before the upgrade are still cancelled on exit.
+      (Archive pgTAP test: an entry without a `sendId` key, PR #797.)
+- [x] Unsupported effect types and invalid effects (`delay` < 0, missing
+      `event.type`) fail the step. (`effects.test.ts`.)
+- [x] Executor protocol 2.0: a 1.x executor is rejected with `PROTOCOL_VERSION`;
       the TypeScript and Python executors and the in-process fsmlet give
       identical rows on a conformance scenario that raises, schedules, replaces
-      and cancels.
-- [ ] `pgfsm add --force` reports action stubs that look pre-envelope.
+      and cancels. (Gateway `executor-registry.test.ts`, Python
+      `test_executor.py`, PR #798; conformance `effects` scenario, PR #799.)
+- [x] `pgfsm add --force` reports action stubs that look pre-envelope. (PR #800,
+      `fsm-cli-ts/test/cli.test.ts`.)
 
 ## Implementation
 
@@ -310,3 +325,22 @@ Accepted on 2026-12-11. Implementation issues, in dependency order:
 
 The compiler's refusal of inline `raise`/`cancel` ships with #786 (PR #790). The
 SQL `macrostep_v2` (#777) doesn't run sync operations and is out of scope.
+
+Implemented on 2026-12-15:
+
+- #786 (PR #790): the compiler refuses inline built-in actions, `raise` and
+  `cancel` included; #789 (PR #791) checks every input against the fsm.json
+  schema.
+- #792 (PR #797): schedule entries keep their `sendId`; the archive cancels by
+  it. fsm_core 1.4.1.
+- #779 and #793 (PR #798): `applyEffects`, the strict envelope check, executor
+  protocol 2.0, and the TypeScript and Python SDKs. fsm_core 1.4.2 strips
+  `fsmOrder` from stored `done.state` events.
+- #795 (PR #799): the conformance `effects` scenario, also checked against an
+  XState run.
+- #794 (PR #800): action stubs typed `ActionResult`; `pgfsm add --force` lists
+  bare-context stubs.
+
+Release order: fsm_core 1.4.2 (released), then proto-sync and the SDKs, then
+`@pgfsm/db`, `@pgfsm/fsm-engine`, `@pgfsm/sync-worker` and the gateway, then the
+compiler and CLI.
