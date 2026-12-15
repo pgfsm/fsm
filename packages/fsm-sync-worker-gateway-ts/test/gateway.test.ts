@@ -119,6 +119,34 @@ async function workerletModules(pool: Pool, fsmletId: string) {
   return (res.rows as { fsm_modules: unknown }[]).map((r) => r.fsm_modules);
 }
 
+/** Each entry's status and fsmlet, by instance id. */
+async function dispatchEntries(pool: Pool, instanceIds: string[]) {
+  const res = await pool.query(
+    `SELECT fsm_instance_id, status, fsm_workerlet_id
+     FROM fsm_core.fsm_instance_and_fsm_workerlet
+     WHERE fsm_instance_id = ANY($1::uuid[]) ORDER BY fsm_name`,
+    [instanceIds],
+  );
+  return res.rows as {
+    fsm_instance_id: string;
+    status: string;
+    fsm_workerlet_id: string | null;
+  }[];
+}
+
+/** Polls until `check` passes or the timeout runs out. */
+async function eventually(check: () => Promise<void>, timeoutMs = 3_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    try {
+      return await check();
+    } catch (err) {
+      if (Date.now() > deadline) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
 /** Polls until the gateway's fsm_workerlet row equals `expected`. */
 async function waitForModules(
   pool: Pool,
@@ -179,14 +207,54 @@ Deno.test(
           ["typescript", "python"],
         );
 
+        // One entry per version routed here but not claimed yet (no
+        // pg_notify, so the gateway doesn't claim them).
+        const [pyInstance, tsInstance] = [
+          crypto.randomUUID(),
+          crypto.randomUUID(),
+        ];
+        await pool.query(
+          `INSERT INTO fsm_core.fsm_instance_and_fsm_workerlet
+             (fsm_instance_id, fsm_workerlet_id, fsm_name, fsm_version, status, scheduled_at)
+           VALUES ($1::uuid, $3::uuid, $4, 'v01', 'scheduled', now()),
+                  ($2::uuid, $3::uuid, $5, 'v01', 'scheduled', now())`,
+          [pyInstance, tsInstance, fsmletId, pyFsm, tsFsm],
+        );
+
         // An executor that goes away takes its FSM versions with it, once its
-        // grace period (100 ms here) passes.
+        // grace period (100 ms here) passes, and its unclaimed entries go back
+        // to the scheduler (#749).
         ts.close();
         await waitForModules(pool, fsmletId, [[pyModule]]);
+        await eventually(async () =>
+          assertEquals(await dispatchEntries(pool, [pyInstance, tsInstance]), [
+            {
+              fsm_instance_id: pyInstance,
+              status: "scheduled",
+              fsm_workerlet_id: fsmletId,
+            },
+            {
+              fsm_instance_id: tsInstance,
+              status: "pending",
+              fsm_workerlet_id: null,
+            },
+          ])
+        );
 
+        // Deregistering returns the rest (#749).
         controller.abort();
         await handle.daemon;
         assertEquals(await workerletModules(pool, fsmletId), []);
+        assertEquals(
+          (await dispatchEntries(pool, [pyInstance, tsInstance])).map((e) =>
+            e.status
+          ),
+          ["pending", "pending"],
+        );
+        await pool.query(
+          "DELETE FROM fsm_core.fsm_instance_and_fsm_workerlet WHERE fsm_instance_id = ANY($1::uuid[])",
+          [[pyInstance, tsInstance]],
+        );
         await assertRejects(() => Deno.stat(socketPath), Deno.errors.NotFound);
       } finally {
         controller.abort();

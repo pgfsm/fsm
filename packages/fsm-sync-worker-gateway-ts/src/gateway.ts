@@ -11,6 +11,7 @@ import {
   getFsmJsonForFsmModules,
   registerFsmlet,
   requireFsmCoreVersion,
+  unassignScheduledForFsmlet,
 } from "@pgfsm/db";
 import {
   classifyFsmDefinitions,
@@ -245,6 +246,19 @@ export async function startSyncWorkerGateway(
         );
     },
     onVersionsLost: (lost) => {
+      // Entries routed here for them that we haven't claimed: back to
+      // pending, so the scheduler routes them to an fsmlet that serves them
+      // (#749). Queued after the fsm_modules update that drops them, so the
+      // scheduler can't route them straight back here.
+      moduleUpdates = moduleUpdates
+        .then(() => unassignScheduledForFsmlet(deps, fsmletId, lost))
+        .then(() => undefined)
+        .catch((error) =>
+          logger.error(
+            "Sync worker gateway {fsmletId}: returning unclaimed entries of its lost FSM versions to the scheduler failed: {error}",
+            { fsmletId, error },
+          )
+        );
       // Their executor didn't come back: stop their instances, which releases
       // their locks; their messages are read again by whoever serves them.
       const isLost = (fsmName: string, fsmVersion: string) =>
@@ -287,9 +301,11 @@ export async function startSyncWorkerGateway(
         signal,
       );
       if (!executor) {
-        // The claim deleted the routing entry and nothing re-dispatches it:
-        // fsm_worker can't call enqueue_fsm_dispatch_v2 (SPEC-018, Open
-        // questions). Say so loudly.
+        // Claimed while its executor was in its grace period, which then ran
+        // out. Unclaimed entries go back to the scheduler when a version is
+        // lost (#749), but the claim deleted this one's, and fsm_worker can't
+        // call enqueue_fsm_dispatch_v2 (SPEC-018, Open questions). Rare, but
+        // say so loudly.
         logger.error(
           "Sync worker gateway {fsmletId}: no executor serves {fsmName}@{fsmVersion}; {instanceId} was claimed but won't run until it's resumed",
           { fsmletId, fsmName, fsmVersion, instanceId },

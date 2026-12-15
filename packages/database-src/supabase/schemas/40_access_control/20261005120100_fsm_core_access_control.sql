@@ -91,6 +91,9 @@ $$;
 ALTER FUNCTION fsm_core.claim_scheduled_for_fsmlet SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.schedule_next_pending SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.schedule_all_pending SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
+ALTER FUNCTION fsm_core.unassign_scheduled_for_fsmlet SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
+ALTER FUNCTION fsm_core.deregister_fsmlet SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
+ALTER FUNCTION fsm_core.unassign_scheduled_for_stale_fsmlets SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 -- microstep_v2 has two forms: a transition array (#759) and the single
 -- transition of fsm_core 1.2.0, which engines from before #759 call.
 ALTER FUNCTION fsm_core.microstep_v2(fsm_core.fsm_transitions[], TEXT, TEXT[], TEXT, TEXT) SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
@@ -195,6 +198,9 @@ GRANT EXECUTE ON FUNCTION
   fsm_core.claim_scheduled_for_fsmlet,
   fsm_core.schedule_next_pending,
   fsm_core.schedule_all_pending,
+  fsm_core.unassign_scheduled_for_fsmlet,
+  fsm_core.deregister_fsmlet,
+  fsm_core.unassign_scheduled_for_stale_fsmlets,
   fsm_core.microstep_v2(fsm_core.fsm_transitions[], TEXT, TEXT[], TEXT, TEXT),
   fsm_core.microstep_v2(fsm_core.fsm_transitions, TEXT, TEXT[], TEXT, TEXT),
   fsm_core.select_all_transitions_v2,

@@ -534,11 +534,17 @@ Milestone 2 (Rust and Go executors) is cut once milestone 1 lands.
   Gateway, since it's a deployable server (`REUSE.toml`); it logs its licence
   and source at startup (AGPL-3.0 §13). `@pgfsm/fsm-engine` stays Apache-2.0,
   since `@pgfsm/sync-worker` links it.
-- **Work claimed for an FSM version nobody serves.**
-  `claim_scheduled_for_fsmlet` doesn't filter by `fsm_modules`, so the gateway
-  can claim an entry routed before an executor left. The claim deletes the
-  routing row. #743 decides how the instance is dispatched again (after checking
-  how the scheduler treats an instance with queued messages and no routing row).
+- **Work claimed for an FSM version nobody serves.** Mostly resolved (#749,
+  fsm_core 1.5.0): when a version's grace period ends, the gateway calls
+  `unassign_scheduled_for_fsmlet`, which puts the entries routed to it for that
+  version, and not yet claimed, back to `pending`. The scheduler then routes
+  them to an fsmlet that serves the version. `deregister_fsmlet` does the same
+  for all of an fsmlet's entries, and `schedule_all_pending` first frees entries
+  scheduled to fsmlets with no row or a stale heartbeat. `schedule_next_pending`
+  skips pending entries no fsmlet can take, so one can't block the queue. What's
+  left is a race: an entry claimed during the grace period, whose executor then
+  doesn't come back. The claim has deleted its row, so the gateway logs an error
+  and the instance waits for a resume.
 - **Grace period length** before a disconnected executor's FSM versions are
   removed (a few seconds; configurable?).
 - **Deprecating the in-process fsmlet**, decided after #744 shows parity.
