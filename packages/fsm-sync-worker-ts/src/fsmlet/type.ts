@@ -33,9 +33,6 @@ export type FsmStartupConfig = {
   fsm?: FsmFolderConfig | FsmJsonFileConfig;
 };
 
-// Used in: fsmlet.ts
-export type ActiveWorker = { controller: AbortController };
-
 // Used in: fsmlet.ts, index.ts (direct import)
 export type FsmletOptions = {
   signal?: AbortSignal;
@@ -57,6 +54,16 @@ export type FsmletOptions = {
    * be an integer ≥ 1; 1 is XState's behaviour (the first throw is an error).
    */
   syncOperationRetry?: SyncOperationRetryOptions;
+  /**
+   * How long a worker holds its instance without renewing (SPEC-020 §7).
+   * Default 60. It must be greater than the pool's query time limit
+   * (`query_timeout` in the db config, default 15 000 ms) + 10 s. A worker
+   * renews as it makes progress, gives up 10 s before its lease ends, and
+   * counts as stuck after a whole lease without renewing; when half of
+   * `maxConcurrency` are stuck, the fsmlet drains and its daemon rejects
+   * with FsmletStuckError.
+   */
+  instanceLeaseSeconds?: number;
 };
 
 // Used in: fsmlet.ts, index.ts (direct import)

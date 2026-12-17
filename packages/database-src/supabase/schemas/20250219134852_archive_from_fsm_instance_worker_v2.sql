@@ -294,13 +294,20 @@ BEGIN
     END IF;
 
     -- 2. Stopped, with nothing left to process. A macrostep that is in flight
-    --    finds this status when it takes the lock, and is discarded.
+    --    finds this status when it takes the lock, and is discarded. The owner
+    --    is released and the epoch moves on (SPEC-020), so the stopped
+    --    worker's later archive or unlock can't touch the instance.
     UPDATE fsm_core.fsm_instance
     SET fsm_instance_status = '"stopped"'::jsonb,
         internal_event_queue = '[]'::jsonb,
         internal_event_count = 0,
         total_schedule_queue_data = '[]'::jsonb,
-        total_async_operation_queue_data = '[]'::jsonb
+        total_async_operation_queue_data = '[]'::jsonb,
+        worker_locked = FALSE,
+        worker_locked_by = NULL,
+        worker_locked_at = NULL,
+        worker_lock_expires_at = NULL,
+        worker_epoch = worker_epoch + 1
     WHERE id = input_fsm_instance_id;
 
     -- 3. No fsmlet is given it again.
@@ -502,8 +509,10 @@ $$ LANGUAGE plpgsql;
 --
 -- Discarded macrosteps (steps 2 to 4, discard_fsm_macrostep_v2). A macrostep
 -- is applied at most once, never to an instance that has stopped or finished,
--- and never for a stale actor result. It is discarded, instead of applied,
--- when the instance isn't active, when its pgmq message was already archived,
+-- never for a stale actor result, and never by a worker that lost the instance
+-- (SPEC-020). It is discarded, instead of applied, when the instance isn't
+-- active, when input_worker_epoch isn't the instance's (lease_lost), when its
+-- pgmq message was already archived,
 -- when its internal event isn't the head of the internal queue, or when it is
 -- a done/error actor event from an invoke the instance no longer holds
 -- (stale_actor_event, #535). Discarding happens before any
@@ -532,6 +541,10 @@ DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
 DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
   text, bigint, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb
 );
+-- fsm_core 1.6.0 adds input_worker_epoch (SPEC-020, #813).
+DROP FUNCTION IF EXISTS fsm_core.archive_event_from_fsm_type_worker_v2(
+  text, bigint, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb, jsonb
+);
 CREATE OR REPLACE FUNCTION fsm_core.archive_event_from_fsm_type_worker_v2(
   remove_from_current_fsm_instance_queue_id text,
   remove_current_queue_msg_id bigint,
@@ -550,7 +563,12 @@ CREATE OR REPLACE FUNCTION fsm_core.archive_event_from_fsm_type_worker_v2(
   fsm_instance_data_save_fsm_error jsonb DEFAULT NULL,
   -- The machine's output (#781): saved with status done. NULL when the
   -- machine has none (XState's output is undefined then).
-  fsm_instance_data_save_fsm_output jsonb DEFAULT NULL
+  fsm_instance_data_save_fsm_output jsonb DEFAULT NULL,
+  -- The epoch the worker got from lock_fsm_instance (SPEC-020). A step whose
+  -- epoch is no longer the instance's is discarded (lease_lost). NULL is not
+  -- fenced: for direct SQL callers, as with the gates below. The fsmlets
+  -- always pass it.
+  input_worker_epoch bigint DEFAULT NULL
 ) RETURNS jsonb AS $$
 DECLARE
     i int;
@@ -643,6 +661,29 @@ BEGIN
         RETURN fsm_core.discard_fsm_macrostep_v2(
             instance_row, 'instance_not_active', remove_current_queue_msg_id, processed_internal_event
         );
+    END IF;
+
+    -- 2a. Fencing (SPEC-020). A worker whose lease was taken over, or whose
+    --     instance was stopped and taken again, holds an old epoch: its step
+    --     is discarded and nothing is archived, since its message belongs to
+    --     the new owner. Checked under step 1's lock, so a takeover can't
+    --     commit in between. The current owner's archive renews its lease for
+    --     the same length (it proves the worker is moving), so a busy worker
+    --     needs no separate renewal.
+    IF input_worker_epoch IS NOT NULL THEN
+        IF instance_row.worker_epoch IS DISTINCT FROM input_worker_epoch THEN
+            RETURN fsm_core.discard_fsm_macrostep_v2(
+                instance_row, 'lease_lost', remove_current_queue_msg_id, processed_internal_event
+            );
+        END IF;
+        UPDATE fsm_core.fsm_instance
+        SET worker_locked_at       = fsm_core.tx_now(),
+            worker_lock_expires_at = fsm_core.tx_now()
+                + (instance_row.worker_lock_expires_at - instance_row.worker_locked_at)
+        WHERE id = instance_row.id
+          AND worker_locked IS TRUE
+          AND worker_locked_at IS NOT NULL
+          AND worker_lock_expires_at IS NOT NULL;
     END IF;
 
     -- 3. Consume the processed event, gated, so each one is applied once. Two

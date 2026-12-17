@@ -144,7 +144,13 @@ there's no per-project config for this yet) and derives everything from it:
   old discover → verify-async-actors → load-into-db → register sequence.
 - `processNextWork` (`fsmlet.ts`) filters `SYNC_OPERATION_REGISTRATIONS` by the
   claimed dispatch entry's own `fsm_name`/`fsm_version` and passes that
-  sub-array into `startFSMWorkerWithDBLock`.
+  sub-array into `startFSMWorkerWithDBLock`, with the fsmlet id and the worker's
+  `InstanceLease` (SPEC-020). Slots, leases, stuck-worker detection and the
+  drain-then-exit threshold come from the engine's `FsmletWorkers`, shared with
+  the gateway; the heartbeat loop calls `checkStuck()` and reports healthy and
+  stuck workers. `instanceLeaseSeconds` (default 60) is checked against the
+  pool's `query_timeout` (default 15 s) before connecting. Takeover tests
+  against a real database: `test/spec020-takeover.test.ts`.
 - `startFSMWorkerWithDBLock`/`startFSMWorker` (`fsmworker.ts`) take that
   sub-array as a required
   `syncOperationRegistrations: SyncOperationRegistration[]` parameter and thread

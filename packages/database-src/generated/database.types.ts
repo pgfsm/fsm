@@ -258,10 +258,12 @@ export type Database = {
           started_at: string | null;
           total_async_operation_queue_data: Json | null;
           total_schedule_queue_data: Json | null;
+          worker_epoch: number;
           worker_lock_expires_at: string | null;
           worker_locked: boolean | null;
           worker_locked_at: string | null;
           worker_locked_by: string | null;
+          worker_swept_at: string | null;
         };
         Insert: {
           childrens?: Json | null;
@@ -283,10 +285,12 @@ export type Database = {
           started_at?: string | null;
           total_async_operation_queue_data?: Json | null;
           total_schedule_queue_data?: Json | null;
+          worker_epoch?: number;
           worker_lock_expires_at?: string | null;
           worker_locked?: boolean | null;
           worker_locked_at?: string | null;
           worker_locked_by?: string | null;
+          worker_swept_at?: string | null;
         };
         Update: {
           childrens?: Json | null;
@@ -308,10 +312,12 @@ export type Database = {
           started_at?: string | null;
           total_async_operation_queue_data?: Json | null;
           total_schedule_queue_data?: Json | null;
+          worker_epoch?: number;
           worker_lock_expires_at?: string | null;
           worker_locked?: boolean | null;
           worker_locked_at?: string | null;
           worker_locked_by?: string | null;
+          worker_swept_at?: string | null;
         };
         Relationships: [];
       };
@@ -350,38 +356,6 @@ export type Database = {
           status?: string;
         };
         Relationships: [];
-      };
-      fsm_instance_lock: {
-        Row: {
-          expires_at: string | null;
-          fsm_instance_id: string;
-          locked: boolean | null;
-          locked_at: string | null;
-          locked_by: string | null;
-        };
-        Insert: {
-          expires_at?: string | null;
-          fsm_instance_id: string;
-          locked?: boolean | null;
-          locked_at?: string | null;
-          locked_by?: string | null;
-        };
-        Update: {
-          expires_at?: string | null;
-          fsm_instance_id?: string;
-          locked?: boolean | null;
-          locked_at?: string | null;
-          locked_by?: string | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "fsm_instance_lock_fsm_instance_id_fkey";
-            columns: ["fsm_instance_id"];
-            isOneToOne: true;
-            referencedRelation: "fsm_instance";
-            referencedColumns: ["id"];
-          },
-        ];
       };
       fsm_instance_queue_event_logs: {
         Row: {
@@ -650,6 +624,7 @@ export type Database = {
           last_heartbeat: string;
           max_concurrency: number;
           registered_at: string;
+          stuck_workers: number;
         };
         Insert: {
           active_workers?: number;
@@ -659,6 +634,7 @@ export type Database = {
           last_heartbeat?: string;
           max_concurrency: number;
           registered_at?: string;
+          stuck_workers?: number;
         };
         Update: {
           active_workers?: number;
@@ -668,6 +644,7 @@ export type Database = {
           last_heartbeat?: string;
           max_concurrency?: number;
           registered_at?: string;
+          stuck_workers?: number;
         };
         Relationships: [];
       };
@@ -689,6 +666,7 @@ export type Database = {
           fsm_instance_data_save_fsm_xstate_state: Json;
           input_total_async_operation_queue_data: Json;
           input_total_schedule_queue_data: Json;
+          input_worker_epoch?: number;
           processed_internal_event?: Json;
           raised_events?: Json;
           remove_current_queue_msg_id: number;
@@ -1237,8 +1215,12 @@ export type Database = {
         Returns: Json;
       };
       lock_fsm_instance: {
-        Args: { input_fsm_instance_id: string; input_locked_by: string };
-        Returns: boolean;
+        Args: {
+          input_fsm_instance_id: string;
+          input_fsmlet_id: string;
+          input_lease_seconds: number;
+        };
+        Returns: number;
       };
       log_async_operation_cancel_ack_v2: {
         Args: {
@@ -1304,15 +1286,23 @@ export type Database = {
           Returns: Json;
         };
       path_string_to_jsonb: { Args: { path: string }; Returns: Json };
-      pg_advisory_unlock:
-        | { Args: { key: number }; Returns: boolean }
-        | { Args: { key1: number; key2: number }; Returns: boolean };
       pg_system_event_name: { Args: never; Returns: string };
       pg_system_queue_type: { Args: never; Returns: string };
       pg_system_queue_uuid: { Args: never; Returns: string };
-      pg_try_advisory_lock:
-        | { Args: { key: number }; Returns: boolean }
-        | { Args: { key1: number; key2: number }; Returns: boolean };
+      read_fsm_instance_message: {
+        Args: {
+          input_epoch: number;
+          input_fsm_instance_id: string;
+          input_visibility_timeout_seconds: number;
+        };
+        Returns: Database["pgmq"]["CompositeTypes"]["message_record"][];
+        SetofOptions: {
+          from: "*";
+          to: "message_record";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       register_scheduler_job_v2: {
         Args: { input_schedule?: string };
         Returns: Json;
@@ -1329,7 +1319,19 @@ export type Database = {
         Args: { input_text: string };
         Returns: string;
       };
+      renew_fsm_instance_lease: {
+        Args: {
+          input_epoch: number;
+          input_fsm_instance_id: string;
+          input_lease_seconds: number;
+        };
+        Returns: boolean;
+      };
       require_version: { Args: { input_expected: string }; Returns: undefined };
+      reset_fsm_instance_queue_visibility: {
+        Args: { input_fsm_instance_id: string };
+        Returns: number;
+      };
       resolve_state_value_v1: {
         Args: {
           input_fsm_name: string;
@@ -1547,10 +1549,6 @@ export type Database = {
         Args: { input_child_fsm_instance_id: string };
         Returns: Json;
       };
-      stop_event_for_fsm_worker_v1: {
-        Args: { input_fsm_instance_id: string };
-        Returns: Json;
-      };
       stop_event_for_fsm_worker_v2: {
         Args: { input_fsm_instance_id: string };
         Returns: Json;
@@ -1562,6 +1560,10 @@ export type Database = {
       stop_invoked_async_operation_v2: {
         Args: { input_entry: Json };
         Returns: Json;
+      };
+      sweep_orphaned_fsm_instances: {
+        Args: { input_limit?: number };
+        Returns: number;
       };
       test_event_transition_for_entry_v1: {
         Args: {
@@ -1597,7 +1599,7 @@ export type Database = {
         Returns: number;
       };
       unlock_fsm_instance: {
-        Args: { input_fsm_instance_id: string };
+        Args: { input_epoch: number; input_fsm_instance_id: string };
         Returns: boolean;
       };
       verify_api_key: { Args: { input_key_hash: string }; Returns: string };

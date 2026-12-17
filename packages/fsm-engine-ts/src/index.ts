@@ -16,6 +16,20 @@ export {
   startFSMWorkerWithDBLock,
 } from "./fsmworker.ts";
 export {
+  DEFAULT_INSTANCE_LEASE_SECONDS,
+  InstanceLease,
+  LEASE_GIVE_UP_MARGIN_S,
+  type LeaseEndReason,
+} from "./lease.ts";
+export {
+  DEFAULT_QUERY_TIMEOUT_MS,
+  FsmletStuckError,
+  type FsmletWorker,
+  FsmletWorkers,
+  queryTimeoutMsOf,
+  validateInstanceLease,
+} from "./fsmlet-workers.ts";
+export {
   macrostepV2,
   runActionImplementation,
   splitByEventTypes,

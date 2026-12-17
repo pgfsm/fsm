@@ -34,6 +34,12 @@ export type StepRetry<T> = {
     delayMs: number,
   ) => void;
   onPlatformError?: (error: unknown, delayMs: number) => void;
+  /**
+   * Run before and after each wait between attempts: the worker renews its
+   * lease there (SPEC-020 §4), and aborts `signal` when it has lost it. Must
+   * not throw.
+   */
+  checkpoint?: () => Promise<void>;
   /** Injected by tests. */
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
@@ -85,12 +91,16 @@ export async function runStepWithRetry<T>(
         const delayMs = retryDelayMs(operationFailures);
         options.onSyncOperationError?.(err, attempt, delayMs);
         attempt++;
+        await options.checkpoint?.();
         await wait(delayMs, options.signal);
+        await options.checkpoint?.();
       } else {
         platformFailures++;
         const delayMs = retryDelayMs(platformFailures);
         options.onPlatformError?.(err, delayMs);
+        await options.checkpoint?.();
         await wait(delayMs, options.signal);
+        await options.checkpoint?.();
       }
     }
   }

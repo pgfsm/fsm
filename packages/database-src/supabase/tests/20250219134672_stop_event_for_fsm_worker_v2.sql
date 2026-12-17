@@ -1,9 +1,8 @@
 begin;
-select plan(8);
+select plan(9);
 
--- Note: fsm_core.stop_event_for_fsm_worker_v1 is intentionally not tested here
--- — the schema file itself notes it was "renamed from the original _v2" and is
--- the legacy pgmq/in-process worker flow, superseded by the scheduler-model v2.
+select hasnt_function('fsm_core', 'stop_event_for_fsm_worker_v1',
+  'the unused stop_event_for_fsm_worker_v1 is dropped (#813)');
 select has_function('fsm_core', 'stop_event_for_fsm_worker_v2', ARRAY['uuid'],
   'stop_event_for_fsm_worker_v2(uuid) exists');
 select has_function('fsm_core', 'resume_event_for_fsm_worker_v2', ARRAY['uuid'],

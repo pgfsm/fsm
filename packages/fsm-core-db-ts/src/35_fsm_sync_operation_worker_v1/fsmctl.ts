@@ -355,6 +355,12 @@ export async function archiveEventFromFsmTypeWorker(
    */
   fsm_instance_data_save_fsm_output:
     ArchiveWorkerArgs["fsm_instance_data_save_fsm_output"] = null,
+  /**
+   * The epoch from lockFsmInstance (fsm_core 1.6.0, SPEC-020). A step whose
+   * epoch is no longer the instance's is discarded (`lease_lost`); a commit
+   * renews the lease. Null is not fenced: only for callers outside a worker.
+   */
+  input_worker_epoch: ArchiveWorkerArgs["input_worker_epoch"] | null = null,
 ): Promise<Json> {
   try {
     const text = `
@@ -374,7 +380,8 @@ export async function archiveEventFromFsmTypeWorker(
         $13::jsonb,
         $14::jsonb,
         $15::jsonb,
-        $16::jsonb
+        $16::jsonb,
+        $17::bigint
       ) AS result;
     `;
     const values = [
@@ -394,6 +401,7 @@ export async function archiveEventFromFsmTypeWorker(
       toJsonbParam(processed_internal_event),
       toJsonbParam(fsm_instance_data_save_fsm_error),
       toJsonbParam(fsm_instance_data_save_fsm_output),
+      input_worker_epoch,
     ];
     const res = await deps.db.query<{ result: Json }>(text, values);
     return res.rows?.[0]?.result ?? null;

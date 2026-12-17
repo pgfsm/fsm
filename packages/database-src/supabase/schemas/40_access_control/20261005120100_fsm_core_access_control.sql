@@ -102,6 +102,8 @@ ALTER FUNCTION fsm_core.select_all_transitions_v2 SECURITY DEFINER SET search_pa
 ALTER FUNCTION fsm_core.resolve_state_value_v2 SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.lock_fsm_instance SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.unlock_fsm_instance SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
+ALTER FUNCTION fsm_core.renew_fsm_instance_lease SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
+ALTER FUNCTION fsm_core.read_fsm_instance_message SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.archive_event_from_fsm_type_worker_v2 SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.check_registry_for_async_actors SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
 ALTER FUNCTION fsm_core.ensure_async_operation_queue_for_worker_v2 SECURITY DEFINER SET search_path = fsm_core, pgmq, public, extensions, pg_temp;
@@ -207,6 +209,8 @@ GRANT EXECUTE ON FUNCTION
   fsm_core.resolve_state_value_v2,
   fsm_core.lock_fsm_instance,
   fsm_core.unlock_fsm_instance,
+  fsm_core.renew_fsm_instance_lease,
+  fsm_core.read_fsm_instance_message,
   fsm_core.archive_event_from_fsm_type_worker_v2,
   fsm_core.check_registry_for_async_actors,
   fsm_core.ensure_async_operation_queue_for_worker_v2,

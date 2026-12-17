@@ -159,8 +159,8 @@ side effects in actions.
    was before the step. It reads no other event for that instance meanwhile.
    Waits between attempts start at 1 s and double (1 s, 2 s, …), capped at 30 s.
    The message's visibility timeout isn't extended: only the worker holding the
-   instance's lock (`fsm_instance_lock`) reads its queue, so a message that
-   becomes visible again isn't read by anyone else meanwhile.
+   instance's lease (`fsm_instance.worker_locked`, SPEC-020) reads its queue, so
+   a message that becomes visible again isn't read by anyone else meanwhile.
 3. **The whole step re-runs.** Operations that ran before the one that threw run
    again: a step is computed in memory and saved once, so there's no partial
    step to resume from. This is why actions must be pure or idempotent.

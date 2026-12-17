@@ -4,10 +4,14 @@
 the instance lock and pgmq loop (`fsmworker.ts`), `macrostepV2`
 (`fsmworker-helper.ts`), transition selection, internal events (SPEC-010),
 discarded macrosteps (SPEC-011), delays, invoke input (SPEC-013), sync operation
-retries (SPEC-014), the startup definition check (SPEC-006) and action effects
+retries (SPEC-014), the startup definition check (SPEC-006), action effects
 (SPEC-019, `src/effects.ts`: the strict `{ context, effects }` check and
-`MacrostepEffects`). It was moved out of `@pgfsm/sync-worker` (#748) so both
-fsmlets share one engine:
+`MacrostepEffects`) and instance ownership (SPEC-020): `src/lease.ts`
+(`InstanceLease`: the epoch, renewal at checkpoints only, the give-up timer at
+lease − 10 s) and `src/fsmlet-workers.ts` (`FsmletWorkers`: both fsmlets' slots,
+stuck-worker detection and drain threshold; `validateInstanceLease`; the 15 s
+default query time limit). It was moved out of `@pgfsm/sync-worker` (#748) so
+both fsmlets share one engine:
 
 - `@pgfsm/sync-worker` runs sync operations in-process from its registrations;
 - `@pgfsm/sync-worker-gateway` sends them to per-language executors (SPEC-018).

@@ -71,13 +71,13 @@ results are written as JSON to `scripts/stress/results/` (gitignored).
 
 ## Locking model, for context
 
-`fsm_core.fsm_instance_lock` (a dedicated lock table) is dead code — live
-locking is column-flag based on `fsm_core.fsm_instance`
-(`worker_locked`/`worker_locked_by`/...) via a plain
-`UPDATE ... WHERE worker_locked = FALSE`. There's no advisory lock or dedicated
-lock table in the live path — "lock contention" here means row `UPDATE`
-contention on `fsm_instance`, plus `FOR UPDATE SKIP LOCKED` contention in the
-claim functions above.
+Instance ownership is a lease on `fsm_core.fsm_instance`'s
+`worker_locked`/`worker_locked_by`/`worker_lock_expires_at`/`worker_epoch`
+columns (SPEC-020): `lock_fsm_instance` takes it with a plain `UPDATE` when the
+lease is gone or has run out, and the worker renews it as it makes progress.
+There's no advisory lock or dedicated lock table — "lock contention" here means
+row `UPDATE` contention on `fsm_instance`, plus `FOR UPDATE SKIP LOCKED`
+contention in the claim functions above.
 
 ## Known caveats
 

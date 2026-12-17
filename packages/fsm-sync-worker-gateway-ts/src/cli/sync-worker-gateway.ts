@@ -4,6 +4,7 @@ import { parseArgs } from "@std/cli/parse-args";
 import dotenv from "dotenv";
 import { getLogger } from "@logtape/logtape";
 import { CATEGORY, configureLogging, isTerminal } from "@pgfsm/logging";
+import { DEFAULT_INSTANCE_LEASE_SECONDS } from "@pgfsm/fsm-engine";
 import {
   DEFAULT_EXECUTOR_GRACE_MS,
   DEFAULT_SYNC_OPERATION_DEADLINE_MS,
@@ -29,6 +30,7 @@ socket (SPEC-018). Accepts an executor of any supported sync language. Reads
       --max-concurrency <n>    Instances run at once (default 8)
       --deadline-ms <n>        Per-call deadline (default ${DEFAULT_SYNC_OPERATION_DEADLINE_MS})
       --grace-ms <n>           How long a lost executor has to return (default ${DEFAULT_EXECUTOR_GRACE_MS})
+      --lease-seconds <n>      How long a worker holds an instance without renewing (default ${DEFAULT_INSTANCE_LEASE_SECONDS})
   -h, --help                   Show this help`;
 
 const fail = (message: string): never => {
@@ -44,6 +46,7 @@ const args = parseArgs(Deno.args, {
     "max-concurrency",
     "deadline-ms",
     "grace-ms",
+    "lease-seconds",
   ],
   boolean: ["help"],
   alias: { h: "help", s: "socket", d: "db-url" },
@@ -104,5 +107,6 @@ await runSyncWorkerGateway({ connectionString }, {
   maxConcurrency: int("max-concurrency", args["max-concurrency"]),
   syncOperationDeadlineMs: int("deadline-ms", args["deadline-ms"]),
   executorGraceMs: int("grace-ms", args["grace-ms"]),
+  instanceLeaseSeconds: int("lease-seconds", args["lease-seconds"]),
   signal: controller.signal,
 });
