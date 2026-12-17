@@ -126,6 +126,29 @@ Upgrading from 0.6: the startup check also refuses a definition whose guard,
 named delay or input mapper has no registration. At runtime these used to count
 as false, send the event now, or give `null`.
 
+### When a worker dies or gets stuck (SPEC-020)
+
+A worker holds its instance with a lease it renews as it makes progress, and
+every save carries the lease's epoch, so a replaced worker can never commit.
+When a worker dies, its lease runs out and the scheduler's sweep gives the
+instance to an fsmlet that serves it, which starts from the oldest unprocessed
+event. A worker that stops renewing gives up 10 s before its lease ends; after a
+whole lease it counts as stuck: its slot is freed and the heartbeat reports it
+separately. When half of `maxConcurrency` are stuck, the fsmlet stops claiming
+work, lets the rest finish, and its daemon rejects with `FsmletStuckError`, so
+the process exits and its supervisor restarts it.
+
+```typescript
+await runFsmlet(dbConfig, SYNC_OPERATION_REGISTRATIONS, FSM_DEFINITIONS, {
+  instanceLeaseSeconds: 60, // default
+});
+```
+
+The lease must be greater than the pool's query time limit + 10 s. Every query
+has a time limit: `query_timeout` in `dbConfig`, 15 000 ms unless set. Needs
+fsm_core 1.6.0; stop every fsmlet before upgrading to it (see the fsm_core
+release notes).
+
 ### Startup check
 
 Before it registers, the fsmlet reads `fsm_core.fsm_json` once and refuses to
@@ -155,8 +178,8 @@ Other exports:
 import {
   runFsmlet, // long-running node agent
   startFsmlet, // same, returning a handle to stop it
-  startFSMWorker, // drive a single FSM instance
-  startFSMWorkerWithDBLock, // same, holding a DB-level advisory lock
+  startFSMWorker, // drive an instance you already hold (its InstanceLease)
+  startFSMWorkerWithDBLock, // same, holding the instance's lease (SPEC-020)
 } from "@pgfsm/sync-worker";
 
 import type {

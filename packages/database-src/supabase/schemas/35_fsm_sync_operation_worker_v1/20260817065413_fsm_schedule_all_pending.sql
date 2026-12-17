@@ -7,7 +7,9 @@
 --
 -- First it frees entries scheduled to fsmlets that stopped without
 -- deregistering (no row, or a heartbeat older than the threshold), so they're
--- routed again in the same run (#749).
+-- routed again in the same run (#749). Then it dispatches active instances
+-- that nobody owns and that have work waiting (SPEC-020 §6), a bounded batch
+-- per run: an fsmlet that crashed or got stuck leaves them behind.
 
 CREATE OR REPLACE FUNCTION fsm_core.schedule_all_pending(
   input_stale_threshold_seconds int DEFAULT 30
@@ -17,6 +19,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   PERFORM fsm_core.unassign_scheduled_for_stale_fsmlets(input_stale_threshold_seconds);
+  PERFORM fsm_core.sweep_orphaned_fsm_instances();
   WHILE fsm_core.schedule_next_pending(input_stale_threshold_seconds) LOOP
     NULL;
   END LOOP;

@@ -51,9 +51,14 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  INSERT INTO fsm_core.fsm_instance_and_fsm_workerlet (fsm_instance_id, fsm_name, fsm_version, dispatch_type)
-  VALUES (input_instance_id, input_fsm_name, input_fsm_version, input_dispatch_type);
+  -- One open entry per instance (SPEC-020 §6): when one is already pending or
+  -- scheduled, it will start the instance, so nothing is added.
+  INSERT INTO fsm_core.fsm_instance_and_fsm_workerlet (fsm_instance_id, fsm_name, fsm_version, dispatch_type, status)
+  VALUES (input_instance_id, input_fsm_name, input_fsm_version, input_dispatch_type, 'pending')
+  ON CONFLICT (fsm_instance_id) WHERE status IN ('pending', 'scheduled') DO NOTHING;
 
-  PERFORM pg_notify('fsm_scheduler_work', input_instance_id::text);
+  IF FOUND THEN
+    PERFORM pg_notify('fsm_scheduler_work', input_instance_id::text);
+  END IF;
 END;
 $$;

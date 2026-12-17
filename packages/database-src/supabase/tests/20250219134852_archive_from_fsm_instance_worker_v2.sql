@@ -15,8 +15,8 @@ select hasnt_function('fsm_core', 'send_event_to_queue_from_fsm_instance_id_v2',
 select hasnt_function('fsm_core', 'create_async_op_queue_and_send_event_from_fsm_instance_id_v2',
   'the old async operation name is gone (#526)');
 select has_function('fsm_core', 'archive_event_from_fsm_type_worker_v2',
-  ARRAY['text', 'bigint', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb'],
-  'archive_event_from_fsm_type_worker_v2(...) exists, with raised_events, processed_internal_event (#519), the error (#520) and the output (#781) to save');
+  ARRAY['text', 'bigint', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'bigint'],
+  'archive_event_from_fsm_type_worker_v2(...) exists, with raised_events, processed_internal_event (#519), the error (#520), the output (#781) to save and the worker epoch (SPEC-020)');
 
 delete from fsm_core.fsm_async_operation_queue_event_logs where async_operation_queue_name like 'pFsm_v1_%';
 delete from fsm_core.fsm_instance where fsm_name = 'srcFsm' and fsm_version = 'v1';

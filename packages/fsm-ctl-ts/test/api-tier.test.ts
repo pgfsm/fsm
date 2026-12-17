@@ -210,7 +210,6 @@ async function cleanup(prefix: string) {
       for (
         const t of [
           "fsm_instance_queue_event_logs",
-          "fsm_instance_lock",
           "fsm_instance_transitions_auth",
           "fsm_instance_and_fsm_workerlet",
         ]

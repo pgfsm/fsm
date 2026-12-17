@@ -75,13 +75,19 @@ export async function registerFsmlet(
 export async function fsmletHeartbeat(
   deps: DBDeps,
   fsmletId: string,
+  /** Healthy workers: the scheduler counts these against max_concurrency. */
   activeWorkers: number,
+  /**
+   * Workers that stopped renewing their lease (SPEC-020 §7, fsm_core 1.6.0):
+   * aborted, their slots freed, reported so an operator can see them.
+   */
+  stuckWorkers = 0,
 ): Promise<void> {
   await deps.db.query(
     `UPDATE ${FSM_WORKERLET_TABLE}
-     SET last_heartbeat = fsm_core.tx_now(), active_workers = $2
+     SET last_heartbeat = fsm_core.tx_now(), active_workers = $2, stuck_workers = $3
      WHERE fsm_workerlet_id = $1::uuid`,
-    [fsmletId, activeWorkers],
+    [fsmletId, activeWorkers, stuckWorkers],
   );
 }
 

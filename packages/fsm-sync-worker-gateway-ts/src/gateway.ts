@@ -15,10 +15,14 @@ import {
 } from "@pgfsm/db";
 import {
   classifyFsmDefinitions,
+  FsmletStuckError,
+  FsmletWorkers,
   INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S,
+  queryTimeoutMsOf,
   startFSMWorkerWithDBLock,
   type SyncOperationRetryOptions,
   SyncOperationTransportError,
+  validateInstanceLease,
   validateSyncOperationRetry,
 } from "@pgfsm/fsm-engine";
 import {
@@ -77,6 +81,16 @@ export type SyncWorkerGatewayOptions = {
    * for those versions wait this long for it too. Default 5 000.
    */
   executorGraceMs?: number;
+  /**
+   * How long a worker holds its instance without renewing (SPEC-020 §7).
+   * Default 60. It must be greater than `syncOperationDeadlineMs` + the
+   * pool's query time limit (`query_timeout` in the db config, default
+   * 15 000 ms) + 10 s. A worker renews as it makes progress, gives up 10 s
+   * before its lease ends, and counts as stuck after a whole lease without
+   * renewing; when half of `maxConcurrency` are stuck, the gateway drains and
+   * its daemon rejects with FsmletStuckError.
+   */
+  instanceLeaseSeconds?: number;
 };
 
 export type SyncWorkerGatewayHandle = {
@@ -154,13 +168,19 @@ export async function startSyncWorkerGateway(
   validateGatewayTimings(options);
   const deadlineMs = options.syncOperationDeadlineMs ??
     DEFAULT_SYNC_OPERATION_DEADLINE_MS;
+  const queryTimeoutMs = queryTimeoutMsOf(dbConfig);
+  const leaseSeconds = validateInstanceLease(options.instanceLeaseSeconds, {
+    queryTimeoutMs,
+    syncOperationDeadlineMs: deadlineMs,
+  });
   const graceMs = options.executorGraceMs ?? DEFAULT_EXECUTOR_GRACE_MS;
   const { socketPath } = options.syncExecutors;
   const { signal } = options;
   const fsmletId = options.fsmletId ?? crypto.randomUUID();
   const maxConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
 
-  const pool = new Pool(dbConfig);
+  // Every query has a time limit (SPEC-020 §5).
+  const pool = new Pool({ ...dbConfig, query_timeout: queryTimeoutMs });
   const deps = { db: pool, useSupabase: false };
   let listenClient: PoolClient | undefined;
   const registry = new ExecutorRegistry({
@@ -223,11 +243,12 @@ export async function startSyncWorkerGateway(
     },
   );
 
-  // Step 5's running instances, by instance id.
-  const activeWorkers = new Map<
-    string,
-    { controller: AbortController; fsmName: string; fsmVersion: string }
-  >();
+  // Step 5's running instances, their leases and slots (SPEC-020 §7).
+  const workers = new FsmletWorkers<{ fsmName: string; fsmVersion: string }>(
+    maxConcurrency,
+    leaseSeconds,
+  );
+  let draining = false;
 
   // Steps 3-4: keep fsm_workerlet.fsm_modules equal to the served versions.
   // Updates run one at a time, in order, so a later one always wins.
@@ -265,11 +286,11 @@ export async function startSyncWorkerGateway(
         lost.some((m) =>
           m.fsm_name === fsmName && m.fsm_version === fsmVersion
         );
-      for (const [instanceId, worker] of activeWorkers) {
-        if (!isLost(worker.fsmName, worker.fsmVersion)) continue;
+      for (const [instanceId, worker] of workers.healthy()) {
+        if (!isLost(worker.info.fsmName, worker.info.fsmVersion)) continue;
         logger.warning(
           "Sync worker gateway {fsmletId}: {fsmName}@{fsmVersion} lost its executor; stopping {instanceId}",
-          { fsmletId, instanceId, ...worker },
+          { fsmletId, instanceId, ...worker.info },
         );
         worker.controller.abort();
       }
@@ -277,12 +298,11 @@ export async function startSyncWorkerGateway(
   });
 
   // Step 5: run one claimed instance.
-  const slots = new Semaphore(maxConcurrency);
   const processNextWork = async () => {
-    await slots.acquire();
+    await workers.acquire();
     let started = false;
     try {
-      if (signal?.aborted) return;
+      if (signal?.aborted || draining) return;
       const entry = await claimScheduledForFsmlet(deps, fsmletId);
       if (!entry) return;
       const {
@@ -290,7 +310,7 @@ export async function startSyncWorkerGateway(
         fsm_name: fsmName,
         fsm_version: fsmVersion,
       } = entry;
-      if (activeWorkers.has(instanceId)) return; // duplicate dispatch
+      if (workers.has(instanceId)) return; // duplicate dispatch
       // Routed here while its executor was registered or in its grace period:
       // give it that long to come back.
       const executor = await waitForExecutor(
@@ -318,8 +338,7 @@ export async function startSyncWorkerGateway(
         fsmVersion,
         sendCall,
       );
-      const controller = new AbortController();
-      activeWorkers.set(instanceId, { controller, fsmName, fsmVersion });
+      const worker = workers.add(instanceId, { fsmName, fsmVersion });
       started = true;
       logger.info(
         "Sync worker gateway {fsmletId}: running {instanceId} ({fsmName}@{fsmVersion}) with executor {executorId}",
@@ -337,10 +356,11 @@ export async function startSyncWorkerGateway(
         fsmName,
         fsmVersion,
         operations,
-        controller.signal,
+        worker.controller.signal,
         undefined,
         options.syncOperationRetry,
         fsmletId,
+        worker.lease,
       )
         .then((result) => {
           if (result.status === "fail") {
@@ -356,12 +376,9 @@ export async function startSyncWorkerGateway(
             error,
           })
         )
-        .finally(() => {
-          activeWorkers.delete(instanceId);
-          slots.release();
-        });
+        .finally(() => workers.finished(instanceId, worker));
     } finally {
-      if (!started) slots.release();
+      if (!started) workers.release();
     }
   };
   const tryProcessNextWork = (why: string) =>
@@ -377,7 +394,7 @@ export async function startSyncWorkerGateway(
   listenClient.on("notification", (msg) => {
     if (msg.channel === workChannel) tryProcessNextWork("claiming work");
     if (msg.channel === "fsm_worker_stop" && msg.payload) {
-      activeWorkers.get(msg.payload)?.controller.abort();
+      workers.get(msg.payload)?.controller.abort();
       options.onWorkerStop?.(msg.payload);
     }
   });
@@ -391,8 +408,23 @@ export async function startSyncWorkerGateway(
     while (!signal?.aborted) {
       await sleep(HEARTBEAT_INTERVAL_MS, signal);
       if (signal?.aborted) break;
+      // SPEC-020 §7: a worker that hasn't renewed its lease for a whole lease
+      // is stuck. It's aborted, its slot freed and it isn't counted as
+      // active; the heartbeat reports it separately.
+      const stuck = workers.checkStuck();
+      if (stuck.length > 0) {
+        logger.error(
+          "Sync worker gateway {fsmletId}: {count} worker(s) stuck, their slots freed: {instanceIds}",
+          { fsmletId, count: stuck.length, instanceIds: stuck },
+        );
+      }
       try {
-        await fsmletHeartbeat(deps, fsmletId, activeWorkers.size);
+        await fsmletHeartbeat(
+          deps,
+          fsmletId,
+          workers.healthyCount,
+          workers.stuckCount,
+        );
       } catch (error) {
         logger.warning(
           "Sync worker gateway {fsmletId}: heartbeat failed: {error}",
@@ -401,6 +433,20 @@ export async function startSyncWorkerGateway(
             error,
           },
         );
+      }
+      // Too many stuck: a stuck await can't be cancelled, so drain and exit
+      // with an error for the supervisor to restart the process.
+      if (workers.overStuckThreshold) {
+        draining = true;
+        logger.error(
+          "Sync worker gateway {fsmletId}: {stuck} workers stuck (threshold {threshold}); draining and exiting",
+          {
+            fsmletId,
+            stuck: workers.stuckCount,
+            threshold: workers.stuckThreshold,
+          },
+        );
+        break;
       }
       if (++ticks >= pollEvery) {
         ticks = 0;
@@ -413,12 +459,18 @@ export async function startSyncWorkerGateway(
     // Stop tracking executors first, so the socket closing below can't
     // re-create the row after deregistering.
     served.stop();
-    for (const { controller } of activeWorkers.values()) controller.abort();
-    while (activeWorkers.size > 0) await sleep(DRAIN_POLL_MS);
+    workers.abortAll();
+    await workers.drained(DRAIN_POLL_MS);
     await moduleUpdates;
     listenClient.release();
     await deregisterFsmlet(deps, fsmletId);
     await server.close();
+    if (draining) {
+      // A stuck worker may never give its connection back: don't wait for
+      // the pool. The process is about to exit.
+      pool.end().catch(() => undefined);
+      throw new FsmletStuckError(workers.stuckCount, workers.stuckThreshold);
+    }
     await pool.end();
     logger.info("Sync worker gateway {fsmletId} stopped", { fsmletId });
   });
@@ -435,7 +487,7 @@ export async function startSyncWorkerGateway(
         executorId,
         language,
       })),
-    getActiveWorkerIds: () => [...activeWorkers.keys()],
+    getActiveWorkerIds: () => workers.healthyIds(),
     daemon,
   };
 }
@@ -491,24 +543,4 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener("abort", done, { once: true });
   });
-}
-
-/** At most `size` workers at once; `acquire` waits for a free slot. */
-class Semaphore {
-  private waiting: (() => void)[] = [];
-  constructor(private free: number) {}
-
-  acquire(): Promise<void> {
-    if (this.free > 0) {
-      this.free--;
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => this.waiting.push(resolve));
-  }
-
-  release(): void {
-    const next = this.waiting.shift();
-    if (next) next();
-    else this.free++;
-  }
 }

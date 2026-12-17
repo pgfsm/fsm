@@ -56,7 +56,7 @@ Flow:
 | [SPEC-017](spec-017-licensing-agpl-core-apache-sdks.md)    | Licensing — AGPL-3.0-only Engine, Apache-2.0 SDKs                        | Accepted    |
 | [SPEC-018](spec-018-sync-operation-executors.md)           | Sync Operations Run in Separate Per-Language Executors                   | Accepted    |
 | [SPEC-019](spec-019-action-effects.md)                     | Named Actions Return Effects (`raise` and `cancel` as Data)              | Implemented |
-| [SPEC-020](spec-020-instance-ownership-lease.md)           | Instance Ownership Lease with Fencing and Orphan Recovery                | Draft       |
+| [SPEC-020](spec-020-instance-ownership-lease.md)           | Instance Ownership Lease with Fencing and Orphan Recovery                | Accepted    |
 
 SPEC-001 (Polyglot Actor Workers for Compiled Languages via Local IPC) graduated
 directly to

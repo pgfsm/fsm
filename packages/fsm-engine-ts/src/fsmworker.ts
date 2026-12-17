@@ -1,10 +1,14 @@
 import { getLogger } from "@logtape/logtape";
 
-import type { DBDeps } from "@pgfsm/db";
+import type { DBDeps, Json } from "@pgfsm/db";
 
 const logger = getLogger(["@pgfsm/worker", "worker"]);
 
-import { lockFsmInstance, readMessage, unlockFsmInstance } from "@pgfsm/db";
+import {
+  lockFsmInstance,
+  readFsmInstanceMessage,
+  unlockFsmInstance,
+} from "@pgfsm/db";
 
 import {
   archiveEventFromFsmTypeWorker,
@@ -23,7 +27,8 @@ import {
   maxAttemptsFor,
   type SyncOperationRetryOptions,
 } from "./sync-operation-error.ts";
-import { runStepWithRetry } from "./step-retry.ts";
+import { runStepWithRetry, sleep } from "./step-retry.ts";
+import { InstanceLease } from "./lease.ts";
 
 /**
  * How long a message read from an instance's queue stays invisible to other
@@ -31,16 +36,51 @@ import { runStepWithRetry } from "./step-retry.ts";
  */
 export const INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S = 30;
 
+/**
+ * Runs one FSM instance's worker loop. The caller must already hold the
+ * instance (SPEC-020): `lease` comes from a successful lockFsmInstance, as
+ * startFSMWorkerWithDBLock does. There is no unfenced mode: every read and
+ * save carries the lease's epoch, so a worker that has been replaced can't
+ * hide a message from the new owner or commit a step.
+ */
 export async function startFSMWorker(
   deps: DBDeps,
   queueName: string,
   fsm_name: string,
   fsm_version: number | string,
   operations: SyncOperations,
+  /**
+   * The instance's lease, holding the epoch lockFsmInstance returned. The
+   * worker renews it at checkpoints, passes its epoch to every read and
+   * archive, and stops when it's lost or about to run out.
+   */
+  lease: InstanceLease,
   signal?: AbortSignal,
   syncOperationRetry?: SyncOperationRetryOptions,
 ) {
+  const epoch = lease.epoch;
+  if (epoch === null) {
+    throw new Error(
+      `startFSMWorker: the lease on ${queueName} holds no epoch; lock the instance first (lockFsmInstance, or use startFSMWorkerWithDBLock)`,
+    );
+  }
   const visibilityTimeout = INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S;
+  const workerSignal = AbortSignal.any(
+    signal ? [signal, lease.signal] : [lease.signal],
+  );
+  // Every archive carries the epoch. One the database accepted renewed the
+  // lease from when it was sent; lease_lost means another worker has the
+  // instance now.
+  const fenced = async (save: () => Promise<Json>): Promise<Json> => {
+    const sentAt = lease.now();
+    const result = await save();
+    if (archiveOutcome(result, null).reason === "lease_lost") {
+      lease.end("lease_lost");
+    } else {
+      lease.renewed(sentAt);
+    }
+    return result;
+  };
   const maxAttempts = maxAttemptsFor(syncOperationRetry, fsm_name);
   logger.info(
     "Started FSM worker for queue: {queueName} with fsm_name {fsmName} and fsm_version {fsmVersion}",
@@ -53,17 +93,29 @@ export async function startFSMWorker(
   // that each archive result says whether any are waiting.
   let internalEventsPending = true;
 
-  while (!signal?.aborted) {
+  while (!workerSignal.aborted) {
+    // A checkpoint: renew the lease when a third of it has passed (SPEC-020).
+    await lease.checkpoint();
+    if (workerSignal.aborted) break;
     const taken = await takeNextEvent(
       internalEventsPending,
       () => getFsmDataResolveStateValue(deps, queueName),
-      async () => (await readMessage(deps, queueName, visibilityTimeout))[0],
+      // The read is fenced by the epoch (SPEC-020 §3): once another worker
+      // has taken the instance, it returns nothing and hides nothing from the
+      // new owner.
+      async () =>
+        (await readFsmInstanceMessage(
+          deps,
+          queueName,
+          epoch,
+          visibilityTimeout,
+        ))[0],
     ).catch((err) => {
       logger.error("Error taking the next event: {error}", { error: err });
       return null;
     });
     if (!taken) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await sleep(1000, workerSignal);
       continue;
     }
     const { next, instance } = taken;
@@ -76,23 +128,27 @@ export async function startFSMWorker(
       const rowStatus = instance.fsm_instance_row.fsm_instance_status;
       if (!isActiveStatus(rowStatus)) {
         const row = instance.fsm_instance_row;
-        const discarded = await archiveEventFromFsmTypeWorker(
-          deps,
-          queueName,
-          next.source === "queue" ? next.msg.msg_id : null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          rowStatus,
-          row.fsm_instance_state,
-          row.fsm_instance_context,
-          row.fsm_instance_xstate_state,
-          [],
-          next.source === "internal" ? next.event : null,
-          null,
+        const discarded = await fenced(() =>
+          archiveEventFromFsmTypeWorker(
+            deps,
+            queueName,
+            next.source === "queue" ? next.msg.msg_id : null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            rowStatus,
+            row.fsm_instance_state,
+            row.fsm_instance_context,
+            row.fsm_instance_xstate_state,
+            [],
+            next.source === "internal" ? next.event : null,
+            null,
+            null,
+            epoch,
+          )
         );
         logger.info(
           "FSM instance {queueName} is {status}; discarded its {source} event and stopping its worker: {result}",
@@ -131,7 +187,10 @@ export async function startFSMWorker(
         firstAttempt: next.source === "queue" ? next.msg.read_ct ?? 1 : 1,
         maxAttempts,
         eventType,
-        signal,
+        signal: workerSignal,
+        checkpoint: async () => {
+          await lease.checkpoint();
+        },
         attemptStep: async (attempt) => {
           if (!firstAttempt) {
             current = (await getFsmDataResolveStateValue(deps, queueName)) ??
@@ -155,25 +214,33 @@ export async function startFSMWorker(
             result: macrostepV2Result,
           });
           if (!macrostepV2Result) return null;
-          const archiveResult = await archiveEventFromFsmTypeWorker(
-            deps,
-            macrostepV2Result.remove_from_current_fsm_instance_queue_id,
-            // null for an internal event: it isn't a pgmq message.
-            next.source === "queue" ? next.msg.msg_id : null,
-            macrostepV2Result.to_be_removed_schedule_queue_msg_ids,
-            macrostepV2Result.to_be_removed_async_operation_queue_msg_ids,
-            macrostepV2Result.to_be_added_schedule_queue_data,
-            macrostepV2Result.to_be_added_async_operation_queue_data,
-            macrostepV2Result.input_total_schedule_queue_data,
-            macrostepV2Result.input_total_async_operation_queue_data,
-            macrostepV2Result.fsm_instance_data_save_fsm_status,
-            macrostepV2Result.fsm_instance_data_save_fsm_state,
-            macrostepV2Result.fsm_instance_data_save_fsm_context,
-            macrostepV2Result.fsm_instance_data_save_fsm_xstate_state,
-            macrostepV2Result.raised_events,
-            next.source === "internal" ? next.event : null,
-            macrostepV2Result.fsm_instance_data_save_fsm_error,
-            macrostepV2Result.fsm_instance_data_save_fsm_output,
+          // The lease was lost, or is about to run out, while the step was
+          // computed: another worker may take the instance, so nothing is
+          // saved (SPEC-020 §4). The loop then stops. (A shutdown still saves
+          // the step it computed.)
+          if (lease.signal.aborted) return null;
+          const archiveResult = await fenced(() =>
+            archiveEventFromFsmTypeWorker(
+              deps,
+              macrostepV2Result.remove_from_current_fsm_instance_queue_id,
+              // null for an internal event: it isn't a pgmq message.
+              next.source === "queue" ? next.msg.msg_id : null,
+              macrostepV2Result.to_be_removed_schedule_queue_msg_ids,
+              macrostepV2Result.to_be_removed_async_operation_queue_msg_ids,
+              macrostepV2Result.to_be_added_schedule_queue_data,
+              macrostepV2Result.to_be_added_async_operation_queue_data,
+              macrostepV2Result.input_total_schedule_queue_data,
+              macrostepV2Result.input_total_async_operation_queue_data,
+              macrostepV2Result.fsm_instance_data_save_fsm_status,
+              macrostepV2Result.fsm_instance_data_save_fsm_state,
+              macrostepV2Result.fsm_instance_data_save_fsm_context,
+              macrostepV2Result.fsm_instance_data_save_fsm_xstate_state,
+              macrostepV2Result.raised_events,
+              next.source === "internal" ? next.event : null,
+              macrostepV2Result.fsm_instance_data_save_fsm_error,
+              macrostepV2Result.fsm_instance_data_save_fsm_output,
+              epoch,
+            )
           );
           return {
             archiveResult,
@@ -187,23 +254,27 @@ export async function startFSMWorker(
         saveError: async (error) => {
           const row = current.fsm_instance_row;
           return {
-            archiveResult: await archiveEventFromFsmTypeWorker(
-              deps,
-              queueName,
-              next.source === "queue" ? next.msg.msg_id : null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              "error",
-              row.fsm_instance_state,
-              row.fsm_instance_context,
-              row.fsm_instance_xstate_state,
-              [],
-              next.source === "internal" ? next.event : null,
-              error,
+            archiveResult: await fenced(() =>
+              archiveEventFromFsmTypeWorker(
+                deps,
+                queueName,
+                next.source === "queue" ? next.msg.msg_id : null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "error",
+                row.fsm_instance_state,
+                row.fsm_instance_context,
+                row.fsm_instance_xstate_state,
+                [],
+                next.source === "internal" ? next.event : null,
+                error,
+                null,
+                epoch,
+              )
             ),
             status: "error" as const,
           };
@@ -251,6 +322,15 @@ export async function startFSMWorker(
           reason: outcome.reason,
         });
       }
+      // Another worker took the instance, or it was stopped and taken again
+      // (SPEC-020): this worker lets it go.
+      if (outcome.reason === "lease_lost") {
+        logger.warning(
+          "FSM instance {queueName}: lease lost; stopping its worker",
+          { queueName },
+        );
+        return;
+      }
 
       // A finished instance needs no worker: returning releases its lock and
       // frees this fsmlet's slot for another instance
@@ -278,7 +358,7 @@ export async function startFSMWorker(
       // event in a tight loop (a pgmq message waits out its visibility
       // timeout instead).
       internalEventsPending = true;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await sleep(1000, workerSignal);
     }
   }
 }
@@ -300,24 +380,34 @@ export async function startFSMWorkerWithDBLock(
   syncOperationRetry?: SyncOperationRetryOptions,
   /** Saved as the instance's `worker_locked_by`: the fsmlet's id (#812). */
   lockedBy: string = PROCESS_LOCK_OWNER,
+  /**
+   * The instance's lease (SPEC-020): its length, and the handle the fsmlet
+   * watches to tell a stuck worker. One with the default length when omitted.
+   */
+  lease: InstanceLease = new InstanceLease(),
 ): Promise<{ status: "success" | "fail"; message: string }> {
-  if (!(await lockFsmInstance(deps, queueName, lockedBy))) {
+  const sentAt = lease.now();
+  const epoch = await lockFsmInstance(deps, queueName, lockedBy, lease.seconds);
+  if (epoch === null) {
     return {
       status: "fail",
       message:
         `Failed to acquire lock for queue "${queueName}" — another worker may already hold it`,
     };
   }
+  lease.acquired(deps, queueName, epoch, sentAt);
 
   // Never throws: a failed unlock must not become an unhandled rejection,
   // which exits the process and every other instance's worker with it (#812).
-  // The instance stays locked until a stop clears it (SPEC-020 adds expiry).
+  // A failed unlock is harmless: the lease runs out. An unlock after the
+  // lease was lost does nothing (it checks the epoch).
   const cleanup = async () => {
+    lease.release();
     try {
-      await unlockFsmInstance(deps, queueName);
+      await unlockFsmInstance(deps, queueName, epoch);
     } catch (error) {
       logger.error(
-        "Releasing the lock for queue {queueName} failed; it stays locked until the instance is stopped: {error}",
+        "Releasing the lease for queue {queueName} failed; another worker can take it once it runs out: {error}",
         { queueName, error },
       );
     }
@@ -330,6 +420,7 @@ export async function startFSMWorkerWithDBLock(
       fsm_name,
       fsm_version,
       operations,
+      lease,
       signal,
       syncOperationRetry,
     );

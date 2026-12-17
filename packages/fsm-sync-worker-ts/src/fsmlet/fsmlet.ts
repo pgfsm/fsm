@@ -2,7 +2,6 @@ import { getLogger } from "@logtape/logtape";
 // @ts-types="@types/pg"
 import { Pool } from "pg";
 import type {
-  ActiveWorker,
   DbConfig,
   FsmletHandle,
   FsmletOptions,
@@ -20,6 +19,10 @@ import {
 import { startFSMWorkerWithDBLock } from "./fsmworker.ts";
 import {
   checkFsmDefinitions,
+  FsmletStuckError,
+  FsmletWorkers,
+  queryTimeoutMsOf,
+  validateInstanceLease,
   validateSyncOperationRetry,
 } from "@pgfsm/fsm-engine";
 
@@ -57,32 +60,6 @@ export function fsmModulesToServe(
   for (const d of definitions) add(d.fsmName, d.fsmVersion);
   for (const r of registrations) add(r.fsmName, r.fsmVersion);
   return modules;
-}
-
-class Semaphore {
-  private permits: number;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(permits: number) {
-    this.permits = permits;
-  }
-
-  async acquire(): Promise<void> {
-    if (this.permits > 0) {
-      this.permits--;
-      return;
-    }
-    await new Promise<void>((resolve) => this.waiters.push(resolve));
-  }
-
-  release(): void {
-    const next = this.waiters.shift();
-    if (next) {
-      next();
-    } else {
-      this.permits++;
-    }
-  }
 }
 
 /**
@@ -138,10 +115,17 @@ export async function startFsmlet(
       "startFsmlet/runFsmlet: the third argument, fsmDefinitions, is required. Import FSM_DEFINITIONS from the generated sync-operation-registry-aggregate.generated.ts and call runFsmlet(dbConfig, SYNC_OPERATION_REGISTRATIONS, FSM_DEFINITIONS, options).",
     );
   }
-  // Also before any connection (SPEC-014).
+  // Also before any connection (SPEC-014, SPEC-020). Sync operations run
+  // in-process here, with no deadline of their own.
   validateSyncOperationRetry(options?.syncOperationRetry);
+  const queryTimeoutMs = queryTimeoutMsOf(dbConfig);
+  const leaseSeconds = validateInstanceLease(options?.instanceLeaseSeconds, {
+    queryTimeoutMs,
+  });
 
-  const activeWorkers = new Map<string, ActiveWorker>();
+  // Running workers, their leases and slots (SPEC-020 §7).
+  const workers = new FsmletWorkers(maxConcurrency, leaseSeconds);
+  let draining = false;
   logger.info(
     "Fsmlet {fsmletId} starting (maxConcurrency={max})",
     { fsmletId, max: maxConcurrency },
@@ -157,7 +141,8 @@ export async function startFsmlet(
     );
   }
 
-  const pool = new Pool(dbConfig);
+  // Every query has a time limit (SPEC-020 §5).
+  const pool = new Pool({ ...dbConfig, query_timeout: queryTimeoutMs });
   const client = await pool.connect();
   client.release();
   const deps = { db: pool, useSupabase: false };
@@ -189,26 +174,26 @@ export async function startFsmlet(
     },
   );
 
-  const sem = new Semaphore(maxConcurrency);
-
-  signal?.addEventListener("abort", () => {
-    for (const { controller } of activeWorkers.values()) {
-      controller.abort();
-    }
-  });
+  signal?.addEventListener("abort", () => workers.abortAll());
 
   // Start a worker for one claimed dispatch entry.
   // Fire-and-forget — called from the LISTEN handler and fallback poll.
   const processNextWork = async () => {
-    await sem.acquire();
-    if (signal?.aborted) {
-      sem.release();
+    await workers.acquire();
+    if (signal?.aborted || draining) {
+      workers.release();
       return;
     }
 
-    const entry = await claimScheduledForFsmlet(deps, fsmletId);
+    let entry;
+    try {
+      entry = await claimScheduledForFsmlet(deps, fsmletId);
+    } catch (err) {
+      workers.release();
+      throw err;
+    }
     if (!entry) {
-      sem.release();
+      workers.release();
       return;
     }
 
@@ -218,9 +203,9 @@ export async function startFsmlet(
       fsm_version: fsmVersion,
     } = entry;
 
-    if (activeWorkers.has(instanceId)) {
+    if (workers.has(instanceId)) {
       // Already running on this fsmlet — duplicate dispatch, ignore.
-      sem.release();
+      workers.release();
       return;
     }
 
@@ -229,8 +214,7 @@ export async function startFsmlet(
         (r) => r.fsmName === fsmName && r.fsmVersion === fsmVersion,
       );
 
-    const controller = new AbortController();
-    activeWorkers.set(instanceId, { controller });
+    const worker = workers.add(instanceId, {});
     logger.info(
       "Fsmlet {fsmletId}: starting worker for {instanceId} ({fsmName}@{fsmVersion})",
       {
@@ -247,10 +231,11 @@ export async function startFsmlet(
       fsmName,
       fsmVersion,
       instanceSyncOperationRegistrations,
-      controller.signal,
+      worker.controller.signal,
       undefined,
       options?.syncOperationRetry,
       fsmletId,
+      worker.lease,
     )
       .then((result) => {
         if (result.status === "fail") {
@@ -269,10 +254,7 @@ export async function startFsmlet(
           error: err,
         });
       })
-      .finally(() => {
-        activeWorkers.delete(instanceId);
-        sem.release();
-      });
+      .finally(() => workers.finished(instanceId, worker));
   };
 
   // Step 2: dedicated LISTEN connection for work notifications and stop signals.
@@ -292,7 +274,7 @@ export async function startFsmlet(
       );
     }
     if (msg.channel === "fsm_worker_stop" && msg.payload) {
-      activeWorkers.get(msg.payload)?.controller.abort();
+      workers.get(msg.payload)?.controller.abort();
       options?.onWorkerStop?.(msg.payload);
     }
   });
@@ -316,13 +298,43 @@ export async function startFsmlet(
       await sleep(HEARTBEAT_INTERVAL_MS);
       if (signal?.aborted) break;
 
+      // SPEC-020 §7: a worker that hasn't renewed its lease for a whole lease
+      // is stuck. It's aborted, its slot freed and it isn't counted as
+      // active; the heartbeat reports it separately.
+      const stuck = workers.checkStuck();
+      if (stuck.length > 0) {
+        logger.error(
+          "Fsmlet {fsmletId}: {count} worker(s) stuck, their slots freed: {instanceIds}",
+          { fsmletId, count: stuck.length, instanceIds: stuck },
+        );
+      }
       try {
-        await fsmletHeartbeat(deps, fsmletId, activeWorkers.size);
+        await fsmletHeartbeat(
+          deps,
+          fsmletId,
+          workers.healthyCount,
+          workers.stuckCount,
+        );
       } catch (err) {
         logger.warning("Fsmlet {fsmletId}: heartbeat failed: {error}", {
           fsmletId,
           error: err,
         });
+      }
+
+      // Too many stuck: a stuck await can't be cancelled, so drain and exit
+      // with an error for the supervisor to restart the process.
+      if (workers.overStuckThreshold) {
+        draining = true;
+        logger.error(
+          "Fsmlet {fsmletId}: {stuck} workers stuck (threshold {threshold}); draining and exiting",
+          {
+            fsmletId,
+            stuck: workers.stuckCount,
+            threshold: workers.stuckThreshold,
+          },
+        );
+        break;
       }
 
       ticksSinceLastFallback++;
@@ -342,15 +354,15 @@ export async function startFsmlet(
   };
 
   const daemon = runHeartbeatAndFallback().then(async () => {
-    // Graceful drain: abort stragglers and wait for all workers to exit.
-    for (const { controller } of activeWorkers.values()) {
-      controller.abort();
-    }
-    while (activeWorkers.size > 0) {
-      await sleep(DRAIN_POLL_MS);
-    }
+    // Graceful drain: abort stragglers and wait for the healthy workers to
+    // exit (stuck ones never may; their leases run out).
+    workers.abortAll();
+    await workers.drained(DRAIN_POLL_MS);
     listenClient.release();
     await deregisterFsmlet(deps, fsmletId);
+    if (draining) {
+      throw new FsmletStuckError(workers.stuckCount, workers.stuckThreshold);
+    }
     logger.info("Fsmlet {fsmletId} stopped", { fsmletId });
   });
 
@@ -367,7 +379,7 @@ export async function startFsmlet(
     registeredFsmModules,
     fsmletId,
     daemon,
-    getActiveWorkerIds: () => [...activeWorkers.keys()],
+    getActiveWorkerIds: () => workers.healthyIds(),
   };
 }
 

@@ -35,9 +35,29 @@ create table fsm_core.fsm_instance (
   worker_locked          boolean DEFAULT false,
   worker_locked_by       text,
   worker_locked_at       timestamp with time zone,
-  worker_lock_expires_at timestamp with time zone
-  
+  worker_lock_expires_at timestamp with time zone,
+  -- SPEC-020: incremented on every lock and on stop; the archive commits only
+  -- with the current one.
+  worker_epoch           bigint NOT NULL DEFAULT 0,
+  -- SPEC-020 §6: when the orphan sweep last checked this instance, so each
+  -- run checks the ones it looked at least recently.
+  worker_swept_at        timestamp with time zone
+
 );
+
+COMMENT ON COLUMN fsm_core.fsm_instance.worker_lock_expires_at IS
+  'When the owning worker''s lease ends (SPEC-020). The instance is owned while worker_locked AND worker_lock_expires_at > tx_now(); renewed by renew_fsm_instance_lease and by each archive.';
+COMMENT ON COLUMN fsm_core.fsm_instance.worker_epoch IS
+  'Fencing token (SPEC-020): incremented by every lock_fsm_instance and by a stop. archive_event_from_fsm_type_worker_v2 discards a step whose epoch is not this one (lease_lost).';
+COMMENT ON COLUMN fsm_core.fsm_instance.worker_swept_at IS
+  'When sweep_orphaned_fsm_instances last checked this instance for waiting work (SPEC-020 §6).';
+
+-- The orphan sweep's candidates (SPEC-020 §6): active instances whose lease
+-- is gone (NULL) or has run out. Owned instances, most of them, are skipped
+-- by the range.
+CREATE INDEX IF NOT EXISTS idx_fsm_instance_lease_expiry
+  ON fsm_core.fsm_instance (worker_lock_expires_at NULLS FIRST)
+  WHERE fsm_instance_status IS NULL OR fsm_instance_status = '"active"'::jsonb;
 
 COMMENT ON COLUMN fsm_core.fsm_instance.internal_event_queue IS
   'Events raised by the instance''s own microsteps (xstate.done.state.<id>), oldest first. The sync worker takes the head before reading the instance''s pgmq queue; the archive appends to it and removes the head in the same transaction as the state. Cleared when the instance stops being active.';

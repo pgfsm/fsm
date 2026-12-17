@@ -15,7 +15,10 @@ protocol live in the root `CLAUDE.md` / `AGENTS.md`.
   `getFsmDefinition`, behind `GET /definitions…` and `pgfsmctl fsm list|get`
   (#661). Tests in `test/fsm-definition.test.ts` and
   `test/list-and-read.test.ts` (`deno task test`; DB tests need `DATABASE_URL`)
-- `fsm-instance-lock.ts` — advisory lock concurrency control
+- `fsm-instance-lock.ts` — instance ownership (SPEC-020): `lockFsmInstance` (a
+  lease, returns the epoch), `renewFsmInstanceLease`, `readFsmInstanceMessage`
+  (the worker's queue read, fenced by the epoch), `unlockFsmInstance` (by
+  epoch). Race tests in `test/instance-lease.test.ts`
 - `fsm-core-version.ts` — `getFsmCoreVersion` and `requireFsmCoreVersion`
   (SPEC-016, #688): the startup check the API, fsmlet and gateway run. Accepts
   fsm_core `>= FSM_CORE_MIN_VERSION` of the same major; otherwise throws

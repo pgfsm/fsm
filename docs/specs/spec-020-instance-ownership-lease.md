@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                                                                                                                             |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Draft                                                                                                                                                                                             |
+| Status  | Accepted                                                                                                                                                                                          |
 | Date    | 2026-12-15                                                                                                                                                                                        |
 | Authors | Niraj, Claude (Opus 5.5)                                                                                                                                                                          |
 | Issue   | #810                                                                                                                                                                                              |
@@ -39,10 +39,11 @@ nothing recovers it.
   scheduler sees capacity that can't be used.
 - **The lock has no real owner.** `lockFsmInstance` passes the constant
   `"some-identifier"` as `locked_by`, and `unlock_fsm_instance` clears any lock.
-  `stop_event_for_fsm_worker_v2` clears the lock before the running worker sees
+  `stop_event_for_fsm_worker_v1` clears the lock before the running worker sees
   its abort (it arrives later through `pg_notify`). A second fsmlet can take the
   lock in that window, and the first worker's cleanup then releases the second
-  worker's lock.
+  worker's lock. (Corrected during implementation: the API's stop calls `_v2`,
+  which only cancels dispatch entries; `_v1` is installed but unused.)
 - **A failed unlock crashes the fsmlet.** `startFSMWorkerWithDBLock`'s cleanup
   calls `unlockFsmInstance` without `await` (`fsmworker.ts:305`), and that
   function rethrows database errors. The unhandled rejection exits the Deno
@@ -217,6 +218,7 @@ On `fsm_core.fsm_instance`:
 | `worker_locked_at`                       | Lock time                  | Last successful lock or renewal                   |
 | `worker_lock_expires_at`                 | Always NULL                | `tx_now() + lease`; ownership ends when it passes |
 | `worker_epoch bigint not null default 0` | (new)                      | Incremented on every successful lock and on stop  |
+| `worker_swept_at timestamptz`            | (new)                      | When the sweep last checked the instance (§6)     |
 
 An instance is **owned** while
 `worker_locked AND worker_lock_expires_at > tx_now()`.
@@ -229,22 +231,70 @@ An instance is **owned** while
   1. sets the owner and `worker_locked_at`, and sets the expiry to
      `tx_now() + lease`;
   2. increments `worker_epoch`;
-  3. makes every hidden message on the instance's pgmq queue visible again
-     (`vt = tx_now()`). Each instance has its own queue, so any hidden message
-     on it was read by an earlier owner.
+  3. makes every message an earlier owner read visible again (`vt = wall_now()`
+     where `read_ct > 0`). Each instance has its own queue, so a read message on
+     it was read by an earlier owner. Only read messages: a delayed event waits
+     on the same queue with a future `vt` and must not fire early (found during
+     implementation).
+- `read_fsm_instance_message(input_fsm_instance_id, input_epoch, input_visibility_timeout_seconds)`
+  is the worker's read of its queue: one message, only while `input_epoch` is
+  current, checked under a shared lock on the instance row held until the read
+  commits. It serialises with a takeover: a read that commits first is made
+  visible again by the new owner's reset, and one that comes after returns
+  nothing. Without it, a replaced worker's late read could hide the next message
+  from the new owner (added during implementation).
 - `renew_fsm_instance_lease(input_fsm_instance_id, input_epoch, input_lease_seconds)`
   returns a boolean. It extends the expiry only when
   `worker_epoch = input_epoch`. FALSE tells the worker it has lost the lease.
 - `unlock_fsm_instance(input_fsm_instance_id, input_epoch)`: releases only when
   the epoch matches; otherwise it does nothing.
-- The archive (`archive_event_from_fsm_type_worker_v2`) takes a required
-  `input_worker_epoch`. It locks the instance row (`SELECT … FOR UPDATE`) and,
-  when the epoch isn't current, discards the step with
-  `discarded_reason = 'lease_lost'`, changing nothing. A successful archive also
-  renews the lease, so a busy worker needs no separate renewal.
-- `stop_event_for_fsm_worker_v2` no longer just clears the lock. It increments
-  the epoch and clears the owner in the same statement, so a step the stopped
-  worker is still computing is fenced.
+- The archive (`archive_event_from_fsm_type_worker_v2`) takes
+  `input_worker_epoch`, which the fsmlets always pass. It locks the instance row
+  (`SELECT … FOR NO KEY UPDATE`) and, when the epoch isn't current, discards the
+  step with `discarded_reason = 'lease_lost'`, changing nothing. A successful
+  archive also renews the lease for the same length, so a busy worker needs no
+  separate renewal. It defaults to NULL, which isn't fenced, as the archive's
+  other gates do for direct SQL callers; the cutover is enforced by the new
+  `lock_fsm_instance` signature and `FSM_CORE_MIN_VERSION` instead (§8).
+- The instance stop (`stop_fsm_instance_v2`, which also stops child FSMs)
+  increments the epoch and clears the owner in the same statement that sets the
+  status, so a step the stopped worker is still computing is fenced.
+  `stop_event_for_fsm_worker_v1`, the only other function that cleared the
+  owner, was never called or granted and is dropped (§9).
+  `stop_event_for_fsm_worker_v2` (the API's stop) only cancels dispatch entries
+  and doesn't touch the lease.
+
+How an instance's ownership moves. `n` is `worker_epoch`; every call that names
+an epoch other than the current one (a read, a renewal, an archive, an unlock)
+changes nothing, so there is never more than one owner that can act.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Unowned: instance created
+    Unowned --> Owned: lock_fsm_instance (epoch n+1)
+    Owned --> Owned: renew or archive with epoch n (lease extended)
+    Owned --> Expired: lease passes without a renewal
+    Expired --> Owned: lock_fsm_instance by any fsmlet (epoch n+1)
+    Owned --> Unowned: unlock_fsm_instance with epoch n
+    Owned --> Stopped: stop_fsm_instance_v2 (epoch n+1)
+    Expired --> Stopped: stop_fsm_instance_v2 (epoch n+1)
+    Unowned --> Stopped: stop_fsm_instance_v2 (epoch n+1)
+    Stopped --> [*]
+
+    note right of Owned
+        worker_locked and worker_lock_expires_at after now.
+        Only the holder of epoch n reads, renews, saves or unlocks.
+    end note
+    note left of Expired
+        The old owner may still be computing,
+        but its epoch is about to be replaced.
+    end note
+```
+
+Each `lock_fsm_instance` also makes the messages an earlier owner read visible
+again, in the same transaction, so the new owner starts from the oldest
+unprocessed message.
 
 ### 3. What "one event at a time" means
 
@@ -279,23 +329,65 @@ overwritten.
 
 #### Scenario 2: the owner gets stuck and its lease expires
 
-| Time | Worker 1 (stuck)                                                      | Worker 2                                                                      |
-| ---- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| t1   | reads msg 1 (PAY), then gets stuck                                    |                                                                               |
-| t60  |                                                                       | `lock_fsm_instance` → epoch 8; the same transaction makes msg 1 visible again |
-| t61  |                                                                       | reads msg 1 (PAY) first, commits with epoch 8                                 |
-| t62  |                                                                       | reads msg 2 (CANCEL), commits with epoch 8                                    |
-| t90  | wakes up, archives PAY with epoch 7 → discarded (`lease_lost`), exits |                                                                               |
+| Time | Worker 1 (stuck)                                                                                                 | Worker 2                                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| t1   | reads msg 1 (PAY), then gets stuck                                                                               |                                                                               |
+| t60  |                                                                                                                  | `lock_fsm_instance` → epoch 8; the same transaction makes msg 1 visible again |
+| t61  |                                                                                                                  | reads msg 1 (PAY) first, commits with epoch 8                                 |
+| t62  |                                                                                                                  | reads msg 2 (CANCEL), commits with epoch 8                                    |
+| t50  | gives up (lease − 10 s): stops its loop, saves nothing                                                           |                                                                               |
+| t90  | the hung call returns; it exits. Had it archived PAY with epoch 7, the archive would be discarded (`lease_lost`) |                                                                               |
 
 Without the visibility reset at t60, Worker 2 would skip the still-hidden msg 1
 and commit CANCEL first.
 
+The same takeover end to end, with the sweep that finds the instance and the
+fenced read that keeps the old owner out of the queue:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W1 as Worker 1 (fsmlet A)
+    participant DB as fsm_core
+    participant Cron as pg_cron sweep
+    participant W2 as Worker 2 (fsmlet B)
+
+    W1->>DB: lock_fsm_instance, gets epoch 7, lease 60 s
+    W1->>DB: read_fsm_instance_message with epoch 7
+    DB-->>W1: msg 1 (PAY), hidden for 30 s
+    Note over W1: the step hangs: no checkpoint, so no renewal
+    Note over W1: t50 gives up (lease minus 10 s), stops its loop
+    Note over DB: t60 the lease has run out
+    Note over W1: fsmlet A counts it as stuck, frees its slot,<br/>reports it in stuck_workers
+    Cron->>DB: sweep finds it ownerless with a read message waiting
+    DB->>W2: resume, routed to fsmlet B, which claims it
+    W2->>DB: lock_fsm_instance, gets epoch 8
+    Note over DB: same transaction: msg 1 visible again
+    W2->>DB: read with epoch 8
+    DB-->>W2: msg 1 (PAY)
+    W2->>DB: archive with epoch 8
+    DB-->>W2: committed, lease renewed
+    W2->>DB: read with epoch 8
+    DB-->>W2: msg 2 (CANCEL)
+    W2->>DB: archive with epoch 8
+    DB-->>W2: committed
+    opt Worker 1 wakes up and still tries
+        W1->>DB: read with epoch 7
+        DB-->>W1: nothing: the epoch moved on, nothing hidden
+        W1->>DB: archive with epoch 7
+        DB-->>W1: discarded (lease_lost), nothing changed
+    end
+```
+
+At most one worker commits (the epoch, checked under the row lock), and the
+commits follow the queue (the reset on lock, and the fenced read).
+
 #### Scenario 3: a stop while the worker is mid-step
 
-`stop_event_for_fsm_worker_v2` increments the epoch and clears the owner. The
-worker's in-flight step is then discarded (`lease_lost`, or
-`instance_not_active` as today), and no other fsmlet can be left holding a lock
-the old worker's cleanup later releases: unlock checks the epoch.
+`stop_fsm_instance_v2` increments the epoch and clears the owner. The worker's
+in-flight step is then discarded (`lease_lost`, or `instance_not_active` as
+today), and no other fsmlet can be left holding a lock the old worker's cleanup
+later releases: unlock checks the epoch.
 
 #### Today against this spec
 
@@ -311,7 +403,9 @@ the old worker's cleanup later releases: unlock checks the epoch.
 1. The archive checks the epoch **under the row lock**, and `lock_fsm_instance`
    resets visibility **in the same transaction** that increments the epoch. The
    acceptance criteria test both.
-2. pgmq `read` returns the lowest visible `msg_id` first (see "To verify").
+2. pgmq `read` returns the lowest visible `msg_id` first (see "Verified during
+   implementation"), and the worker reads only through
+   `read_fsm_instance_message`, fenced by its epoch.
 3. Sync operations are pure. In Scenario 2, Worker 1 ran PAY's guards and
    actions before getting stuck, and Worker 2 runs them again. Nothing Worker 1
    computed is committed, but anything a sync operation did outside the database
@@ -332,6 +426,32 @@ the old worker's cleanup later releases: unlock checks the epoch.
   any other discard.
 - Cleanup awaits `unlock_fsm_instance` and logs its errors. It never throws. A
   failed unlock is harmless: the lease expires.
+
+The worker loop, with its checkpoints. A worker that hangs anywhere stops
+passing checkpoints, so it stops renewing; the give-up timer then ends it before
+its lease runs out, and its fsmlet counts it as stuck after a whole lease.
+
+```mermaid
+flowchart TD
+    L["lock_fsm_instance: epoch n"] --> C{"checkpoint: more than lease/3<br/>since the last renewal?"}
+    C -- yes --> R["renew_fsm_instance_lease with epoch n"]
+    R -- refused --> X["lease lost: stop"]
+    R -- renewed --> Q
+    C -- no --> Q["read_fsm_instance_message with epoch n"]
+    Q -- no message --> I["wait 1 s"] --> C
+    Q -- message --> M["compute the step: guards, actions, delays"]
+    M -- a sync operation throws --> W["checkpoint, retry wait, checkpoint<br/>(SPEC-014)"] --> M
+    M -- done --> G{"lease lost or<br/>give-up timer fired?"}
+    G -- yes --> Y["exit without saving"]
+    G -- no --> A["archive with epoch n<br/>(also renews the lease)"]
+    A -- lease_lost --> X
+    A -- committed --> D{"instance still active?"}
+    D -- yes --> C
+    D -- no --> U["unlock_fsm_instance with epoch n"]
+    X --> U
+    Y --> U
+    T(["give-up timer: lease minus 10 s<br/>after the last renewal"]) -.-> G
+```
 
 ### 5. Time limits on every await
 
@@ -356,6 +476,11 @@ the old worker's cleanup later releases: unlock checks the epoch.
     `internal_event_queue` (a delayed event counts once it fires into the
     queue);
   - has no pending or scheduled dispatch row.
+- Each run checks at most **100** candidates, oldest first, and leaves the rest
+  to the next run. Every instance queue is its own table, and a transaction
+  keeps a lock on each table it reads until it ends, so checking thousands of
+  queues in one run can exhaust the lock table (`max_locks_per_transaction`). A
+  queue check costs about 0.5 ms, so a full batch takes about 50 ms.
 - An ownerless instance with nothing waiting stays ownerless until something
   arrives. Live workers still run until their instance finishes (ADR-002).
 - This also covers the case at `gateway.ts:300-311`, where an instance is
@@ -371,18 +496,25 @@ the old worker's cleanup later releases: unlock checks the epoch.
 - **Derived timings:** renew after lease/3; give up at lease − 10 s; a worker is
   **stuck** when it hasn't renewed for a full lease.
 - **Heartbeat summarises worker health.** `fsmletHeartbeat` reports healthy and
-  stuck workers separately. A stuck worker is aborted and no longer counted in
-  `active_workers`, so the scheduler sees the real free capacity.
-- **Drain.** When stuck workers reach the threshold (default **half of
-  `max_concurrency`**), the fsmlet stops accepting work and its liveness check
-  fails, so Kubernetes restarts it. A stuck JavaScript `await` can't be
-  cancelled from outside, so a restart is the only way to get the slot back.
+  stuck workers separately (`active_workers`, and a new
+  `fsm_workerlet.stuck_workers`). A stuck worker is aborted and no longer
+  counted in `active_workers`, so the scheduler sees the real free capacity.
+- **Drain, then exit.** When stuck workers reach the threshold (default **half
+  of `max_concurrency`**), the fsmlet stops claiming instances, deregisters (its
+  unclaimed dispatch entries go back to pending), lets its healthy workers
+  finish their current step and release their instances, and exits with a
+  non-zero code, so its supervisor (Kubernetes, systemd, a container restart
+  policy) starts it again. A stuck JavaScript `await` can't be cancelled from
+  outside, so a restart is the only way to get the slot back. Neither fsmlet has
+  a health endpoint, and this needs none; the stuck instances are taken over
+  when their leases expire.
 
 ### 8. Upgrade: hard cutover
 
-- The new fsm_core version makes `input_worker_epoch` required and
-  `FSM_CORE_MIN_VERSION` in `@pgfsm/db` goes up in the same release, so an older
-  fsmlet refuses to start.
+- The new fsm_core version replaces `lock_fsm_instance(uuid, text)` and
+  `unlock_fsm_instance(uuid)` with the epoch forms, and `FSM_CORE_MIN_VERSION`
+  in `@pgfsm/db` goes up in the same release, so an older fsmlet can't lock and
+  a newer one refuses to start against an older fsm_core.
 - Upgrade order: stop every fsmlet → migrate fsm_core → start the new fsmlets.
   Events sent meanwhile wait on their queues. The migration sets every
   `worker_locked` to FALSE and `worker_epoch` to 0, since no fsmlet is running,
@@ -393,17 +525,24 @@ the old worker's cleanup later releases: unlock checks the epoch.
 - The `fsm_core.fsm_instance_lock` table.
 - `fsm_core.pg_try_advisory_lock` and `fsm_core.pg_advisory_unlock` (both
   overloads) and their tests.
+- `fsm_core.stop_event_for_fsm_worker_v1`: never called or granted (found during
+  implementation).
 
-### To verify during implementation
+### Verified during implementation (#813)
 
-- pgmq 1.4.4's `read` orders by `msg_id`, and the cheapest way to reset
-  visibility for a whole queue (`set_vt` per message, or one `UPDATE` on
-  `pgmq.q_<queue>`).
-- The sweep's cost: it needs one queue check per ownerless active instance.
-  Measure it, and add a partial index on `fsm_instance (worker_lock_expires_at)`
-  for active instances if needed.
-- Whether `fsm-sync-worker-ts` (the in-process fsmlet) needs the same heartbeat
-  and drain changes as the gateway, or delegates to shared code.
+- **pgmq 1.4.4 `read`** takes visible messages (`vt <= clock_timestamp()`)
+  ordered by `msg_id`, with `FOR UPDATE SKIP LOCKED`: the lowest visible
+  `msg_id` first. Resetting a whole queue is one
+  `UPDATE pgmq."q_<instance id>" SET vt = … WHERE vt > …` (about 6 ms); a read
+  straight after it returned the message an earlier reader had hidden.
+- **The sweep's cost** is the queue checks, not finding the candidates: about
+  0.5 ms per queue. Creating 2,000 queues in one transaction failed with
+  `out of shared memory` at `max_locks_per_transaction = 64`, hence the per-run
+  limit in §6.
+- **`fsm-sync-worker-ts`** has its own copy of the slot limiter, heartbeat loop
+  and pool setup, so it needs the same §5 and §7 changes. The shared part moves
+  into `@pgfsm/fsm-engine`. Neither fsmlet has a liveness check, hence §7's
+  drain-then-exit.
 
 ## Consequences & migration
 
@@ -438,9 +577,10 @@ the old worker's cleanup later releases: unlock checks the epoch.
 **Rollback**
 
 Migrations only go forward. Rolling back means releasing an fsm_core patch that
-makes `input_worker_epoch` optional again (default NULL: not fenced) and lowers
-`FSM_CORE_MIN_VERSION`, then redeploying the previous fsmlets. Instances keep
-their state; the lease and epoch columns are simply ignored.
+restores the old `lock_fsm_instance(uuid, text)` and `unlock_fsm_instance(uuid)`
+next to the new ones (`input_worker_epoch` already defaults to NULL: not fenced)
+and lowers `FSM_CORE_MIN_VERSION`, then redeploying the previous fsmlets.
+Instances keep their state; the lease and epoch columns are simply ignored.
 
 ## Future work
 
@@ -463,11 +603,11 @@ their state; the lease and epoch columns are simply ignored.
       message on the instance's queue visible again, and returns the new epoch.
 - [ ] Renewing and unlocking take the epoch and do nothing unless it matches.
       Renewing tells the worker when it has lost the lease.
-- [ ] `archive_event_from_fsm_type_worker_v2` requires `input_worker_epoch`. It
+- [ ] `archive_event_from_fsm_type_worker_v2` takes `input_worker_epoch`. It
       locks the instance row and, when the epoch doesn't match, discards the
       step with the reason `lease_lost`, changing nothing.
-- [ ] `stop_event_for_fsm_worker_v2` increments the epoch and clears the owner;
-      a step the stopped worker then archives is discarded.
+- [ ] Stopping an instance (`stop_fsm_instance_v2`) increments the epoch and
+      clears the owner; a step the stopped worker then archives is discarded.
 - [ ] A pgTAP test: two lock attempts with different epochs; an archive with the
       old epoch is discarded, and one with the current epoch commits.
 - [ ] After a takeover, the first message read is the lowest `msg_id`, including
@@ -503,7 +643,9 @@ their state; the lease and epoch columns are simply ignored.
 - [ ] The fsmlet heartbeat reports healthy and stuck workers separately. A stuck
       worker is aborted and its slot is no longer counted as active. When stuck
       workers reach the threshold (default: half of `max_concurrency`), the
-      fsmlet stops accepting work and its liveness check fails.
+      fsmlet stops claiming work, deregisters, lets its healthy workers finish,
+      and exits with a non-zero code (its daemon rejects with
+      `FsmletStuckError`).
 - [ ] A SPEC-015 simulation runs with these faults: worker crash, stuck worker,
       partition between fsmlet and database, unlock failure. Its invariants
       hold: at most one commit per step, commits in queue order, and every
@@ -511,4 +653,6 @@ their state; the lease and epoch columns are simply ignored.
 
 ## Implementation
 
-<!-- Filled in after acceptance: links to implementation issues and PRs. -->
+- Milestone 1: #812 (PR #815)
+- Milestone 2: #813
+- Milestone 3: #814
