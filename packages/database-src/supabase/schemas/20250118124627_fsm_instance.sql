@@ -10,7 +10,11 @@ create table fsm_core.fsm_instance (
 
   fsm_instance_context jsonb,
   fsm_instance_state jsonb,
-  fsm_instance_status jsonb,
+  -- "active", "done", "error" or "stopped" (#817). No default: whatever
+  -- creates or changes an instance states its status.
+  fsm_instance_status jsonb NOT NULL
+    CONSTRAINT fsm_instance_status_valid
+    CHECK (fsm_instance_status IN ('"active"'::jsonb, '"done"'::jsonb, '"error"'::jsonb, '"stopped"'::jsonb)),
   fsm_instance_output jsonb,
   fsm_instance_error jsonb,
   fsm_instance_xstate_state jsonb,
@@ -57,7 +61,7 @@ COMMENT ON COLUMN fsm_core.fsm_instance.worker_swept_at IS
 -- by the range.
 CREATE INDEX IF NOT EXISTS idx_fsm_instance_lease_expiry
   ON fsm_core.fsm_instance (worker_lock_expires_at NULLS FIRST)
-  WHERE fsm_instance_status IS NULL OR fsm_instance_status = '"active"'::jsonb;
+  WHERE fsm_instance_status = '"active"'::jsonb;
 
 COMMENT ON COLUMN fsm_core.fsm_instance.internal_event_queue IS
   'Events raised by the instance''s own microsteps (xstate.done.state.<id>), oldest first. The sync worker takes the head before reading the instance''s pgmq queue; the archive appends to it and removes the head in the same transaction as the state. Cleared when the instance stops being active.';

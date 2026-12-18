@@ -12,8 +12,8 @@ delete from fsm_core.fsm_instance_and_fsm_workerlet where fsm_name = 'stopFsm' a
 delete from fsm_core.fsm_instance_queue_event_logs
   where fsm_instance_id in (select id from fsm_core.fsm_instance where fsm_name = 'stopFsm' and fsm_version = 'v1');
 delete from fsm_core.fsm_instance where fsm_name = 'stopFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('cccccccc-cccc-cccc-cccc-cccccccccccc'::uuid, 'stopFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('cccccccc-cccc-cccc-cccc-cccccccccccc'::uuid, 'stopFsm', 'v1', '"active"'::jsonb);
 
 select results_eq(
   $$ select fsm_core.stop_event_for_fsm_worker_v2('00000000-0000-0000-0000-000000000098'::uuid) $$,

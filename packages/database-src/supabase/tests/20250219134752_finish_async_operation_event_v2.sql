@@ -8,8 +8,8 @@ delete from fsm_core.fsm_async_operation_queue_event_logs where async_operation_
 delete from fsm_core.fsm_instance_queue_event_logs
   where fsm_instance_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid;
 delete from fsm_core.fsm_instance where id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid;
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'archFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'archFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'dddddddd-dddd-dddd-dddd-dddddddddddd');
 select pgmq.create(queue_name := 'archAsyncOpQ1');
 select pgmq.send(queue_name := 'archAsyncOpQ1', msg := '{"foo": "bar"}'::jsonb);
@@ -80,8 +80,8 @@ select throws_ok(
   'an archive reason other than completed or cancelled raises (#533)'
 );
 
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('d5330000-0000-0000-0000-000000000001'::uuid, 'finFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('d5330000-0000-0000-0000-000000000001'::uuid, 'finFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'd5330000-0000-0000-0000-000000000001');
 select pgmq.create(queue_name := 'fin533_v1_i_work_t');
 select pgmq.send(queue_name := 'fin533_v1_i_work_t', msg := '{"invoke": 1}'::jsonb);

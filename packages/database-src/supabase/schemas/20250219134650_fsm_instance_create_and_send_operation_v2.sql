@@ -182,8 +182,8 @@ BEGIN
     END IF;
 
     -- 2. Create new fsm_instance
-    INSERT INTO fsm_core.fsm_instance (fsm_name, fsm_version, fsm_type, fsm_instance_context, parent_fsm_instance_id, parent_invoke_id)
-    VALUES (input_fsm_name, input_fsm_version, derived_fsm_type, instance_context, input_parent_fsm_instance_id, input_parent_invoke_id)
+    INSERT INTO fsm_core.fsm_instance (fsm_name, fsm_version, fsm_type, fsm_instance_status, fsm_instance_context, parent_fsm_instance_id, parent_invoke_id)
+    VALUES (input_fsm_name, input_fsm_version, derived_fsm_type, '"active"'::jsonb, instance_context, input_parent_fsm_instance_id, input_parent_invoke_id)
     RETURNING * INTO fsm_instance_row;
 
     fsm_instance_id := fsm_instance_row.id;

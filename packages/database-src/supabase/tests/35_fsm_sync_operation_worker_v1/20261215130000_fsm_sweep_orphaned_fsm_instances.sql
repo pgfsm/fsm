@@ -19,7 +19,7 @@ select is((select count(*)::int from fsm_core.fsm_instance_and_fsm_workerlet
 -- Nothing else is swept in this test: every instance already in the database
 -- is out of the way (rolled back at the end).
 update fsm_core.fsm_instance set fsm_instance_status = '"done"'::jsonb
-where fsm_instance_status is null or fsm_instance_status = '"active"'::jsonb;
+where fsm_instance_status = '"active"'::jsonb;
 
 -- 1 orphan, visible message          -> dispatched
 -- 2 orphan, empty queue              -> left alone
@@ -35,7 +35,7 @@ values
   ('5ee00000-0000-0000-0000-000000000001', 'sweepFsm', 'v1', '"active"', false, null, null, '[]'),
   ('5ee00000-0000-0000-0000-000000000002', 'sweepFsm', 'v1', '"active"', false, null, null, '[]'),
   ('5ee00000-0000-0000-0000-000000000003', 'sweepFsm', 'v1', '"active"', true, now(), now() + interval '60 seconds', '[]'),
-  ('5ee00000-0000-0000-0000-000000000004', 'sweepFsm', 'v1', null, true, now() - interval '2 minutes', now() - interval '1 minute', '[]'),
+  ('5ee00000-0000-0000-0000-000000000004', 'sweepFsm', 'v1', '"active"', true, now() - interval '2 minutes', now() - interval '1 minute', '[]'),
   ('5ee00000-0000-0000-0000-000000000005', 'sweepFsm', 'v1', '"active"', false, null, null, '[]'),
   ('5ee00000-0000-0000-0000-000000000006', 'sweepFsm', 'v1', '"active"', false, null, null, '[{"eventType": "xstate.done.state.x"}]'),
   ('5ee00000-0000-0000-0000-000000000007', 'sweepFsm', 'v1', '"active"', false, null, null, '[]'),

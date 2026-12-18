@@ -23,7 +23,7 @@ async function withLockedInstance(
   const deps = { db: pool, useSupabase: false };
   try {
     await pool.query(
-      "INSERT INTO fsm_core.fsm_instance (id, fsm_name, fsm_version) VALUES ($1, 'spec020Race', 'v1')",
+      "INSERT INTO fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status) VALUES ($1, 'spec020Race', 'v1', '\"active\"')",
       [id],
     );
     await pool.query("SELECT pgmq.create($1)", [id]);

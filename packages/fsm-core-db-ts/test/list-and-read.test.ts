@@ -108,6 +108,12 @@ Deno.test({
         new Set([a1, a2]),
       );
       assertEquals(await ids({ fsmName: a, status: "error" }), [a2]);
+      // A new instance is "active" (#817): it used to be NULL, so filtering
+      // by active found nothing.
+      assertEquals(
+        new Set(await ids({ fsmName: a, status: "active" })),
+        new Set([a1, a3]),
+      );
       assertEquals(await ids({ fsmName: b }), [b1]);
       assertEquals(await ids({ fsmName: `${prefix}none` }), []);
       // Newest first, cut to the limit.

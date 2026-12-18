@@ -20,8 +20,8 @@ select has_function('fsm_core', 'archive_event_from_fsm_type_worker_v2',
 
 delete from fsm_core.fsm_async_operation_queue_event_logs where async_operation_queue_name like 'pFsm_v1_%';
 delete from fsm_core.fsm_instance where fsm_name = 'srcFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'::uuid, 'srcFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'::uuid, 'srcFsm', 'v1', '"active"'::jsonb);
 
 create temp table start526_async as
 select fsm_core.start_async_operation_for_worker_v2(
@@ -80,8 +80,8 @@ select throws_ok(
 -- queue churn, non-terminal status (no parent notify), just update instance state
 -- and archive the current queue message.
 delete from fsm_core.fsm_instance where fsm_name = 'archMacroFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid, 'archMacroFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid, 'archMacroFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'ffffffff-ffff-ffff-ffff-ffffffffffff');
 select pgmq.send(queue_name := 'ffffffff-ffff-ffff-ffff-ffffffffffff', msg := '{"foo": "bar"}'::jsonb);
 
@@ -113,8 +113,8 @@ select results_eq(
 
 -- Terminal status + a real (non-system) parent queue triggers a parent notify.
 delete from fsm_core.fsm_instance where fsm_name = 'archParentFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('11112222-3333-4444-5555-666677778888'::uuid, 'archParentFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('11112222-3333-4444-5555-666677778888'::uuid, 'archParentFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := '11112222-3333-4444-5555-666677778888');
 select pgmq.send(queue_name := 'ffffffff-ffff-ffff-ffff-ffffffffffff', msg := '{"another": "msg"}'::jsonb);
 
@@ -134,11 +134,11 @@ select results_eq(
 -- These totals are jsonb arrays; array_append on them used to fail every
 -- macrostep that had any outstanding invoke or scheduled event.
 delete from fsm_core.fsm_instance where fsm_name = 'archTotalsFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data, total_async_operation_queue_data)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data, total_async_operation_queue_data, fsm_instance_status)
 values ('22223333-4444-5555-6666-777788889999'::uuid, 'archTotalsFsm', 'v1',
   '[{"schedule_queue_name": "timer", "event": {"send_event_name_to_parent_queue_id": "t"}}]'::jsonb,
   '[{"invoke_id": "a", "src": "work", "queue_id": "archTotals_v1_i_work_t", "queue_msg_id": 1},
-    {"invoke_id": "b", "src": "work", "queue_id": "archTotals_v1_i_work_t", "queue_msg_id": 2}]'::jsonb);
+    {"invoke_id": "b", "src": "work", "queue_id": "archTotals_v1_i_work_t", "queue_msg_id": 2}]'::jsonb, '"active"'::jsonb);
 select pgmq.create(queue_name := '22223333-4444-5555-6666-777788889999');
 select pgmq.send(queue_name := '22223333-4444-5555-6666-777788889999', msg := '{"result": 1}'::jsonb);
 select pgmq.create(queue_name := 'archTotals_v1_i_work_t');
@@ -178,8 +178,8 @@ select is(
 -- by name (`id`) after `delay` ms; a cancel names that event; when the
 -- scheduled message itself is processed, its entry is dropped.
 delete from fsm_core.fsm_instance where fsm_name = 'archAfterFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('33334444-5555-6666-7777-888899990000'::uuid, 'archAfterFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('33334444-5555-6666-7777-888899990000'::uuid, 'archAfterFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := '33334444-5555-6666-7777-888899990000');
 select pgmq.send(queue_name := '33334444-5555-6666-7777-888899990000', msg := '{"enter": "a"}'::jsonb);
 
@@ -243,8 +243,8 @@ select results_eq(
 -- and a removal cancels by sendId. An entry without the key (scheduled before
 -- #792, or by an engine before SPEC-019) still matches on its event type.
 delete from fsm_core.fsm_instance where fsm_name = 'archSendIdFsm' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('79207920-7920-7920-7920-792079207920'::uuid, 'archSendIdFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('79207920-7920-7920-7920-792079207920'::uuid, 'archSendIdFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := '79207920-7920-7920-7920-792079207920');
 
 -- 1. Three delayed raises: TICK with id t1, TOCK without an id, and an after
@@ -342,8 +342,8 @@ insert into fsm_core.fsm_json (fsm_name, fsm_version, fsm_json) values ('chChild
 insert into fsm_core.fsm_transitions (source, computed_sanitized_source_ltree, event_type, fsm_name, fsm_version)
 values ('#chChild', 'chChild', 'NEXT', 'chChild', 'v1');
 delete from fsm_core.fsm_instance where fsm_name = 'chParent' and fsm_version = 'v1';
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('44445555-6666-7777-8888-999900001111'::uuid, 'chParent', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('44445555-6666-7777-8888-999900001111'::uuid, 'chParent', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := '44445555-6666-7777-8888-999900001111');
 
 create temp table ch523_invoked as
@@ -391,8 +391,8 @@ select results_eq(
   'the event is on the parent''s queue'
 );
 
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id)
-values ('55556666-7777-8888-9999-000011112222'::uuid, 'chChild', 'v1', '44445555-6666-7777-8888-999900001111'::uuid, '1.chParent.Other');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id, fsm_instance_status)
+values ('55556666-7777-8888-9999-000011112222'::uuid, 'chChild', 'v1', '44445555-6666-7777-8888-999900001111'::uuid, '1.chParent.Other', '"active"'::jsonb);
 select pgmq.create(queue_name := '55556666-7777-8888-9999-000011112222');
 select pgmq.send(queue_name := '55556666-7777-8888-9999-000011112222', msg := '{"fail": 1}'::jsonb);
 select results_eq(
@@ -406,8 +406,8 @@ select results_eq(
 
 -- #781: a child with an output sends it (XState's event.output), not its
 -- context, and saves it as its own output.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id)
-values ('55556666-7777-8888-9999-000011113333'::uuid, 'chChild', 'v1', '44445555-6666-7777-8888-999900001111'::uuid, '2.chParent.WithOutput');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id, fsm_instance_status)
+values ('55556666-7777-8888-9999-000011113333'::uuid, 'chChild', 'v1', '44445555-6666-7777-8888-999900001111'::uuid, '2.chParent.WithOutput', '"active"'::jsonb);
 select pgmq.create(queue_name := '55556666-7777-8888-9999-000011113333');
 select pgmq.send(queue_name := '55556666-7777-8888-9999-000011113333', msg := '{"finish": 1}'::jsonb);
 select results_eq(
@@ -428,10 +428,10 @@ select results_eq(
 -- #526: a macrostep that starts a child FSM and a worker async operation keeps both
 -- entries next to the ones already there. The child's result had no
 -- queue_data, so step 6 appended NULL and wiped the whole list.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_async_operation_queue_data)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_async_operation_queue_data, fsm_instance_status)
 values ('66667777-8888-9999-0000-111122223333'::uuid, 'chParent', 'v1',
   '[{"invoke_id": "0.chParent.Earlier", "src": "older", "async_operation_type": "internalAsyncOperation",
-     "queue_id": "chParent_v1_i_older_t", "queue_msg_id": 9}]'::jsonb);
+     "queue_id": "chParent_v1_i_older_t", "queue_msg_id": 9}]'::jsonb, '"active"'::jsonb);
 select pgmq.create(queue_name := '66667777-8888-9999-0000-111122223333');
 select pgmq.send(queue_name := '66667777-8888-9999-0000-111122223333', msg := '{"enter": 1}'::jsonb);
 select pgmq.send(queue_name := '66667777-8888-9999-0000-111122223333', msg := '{"exit": 1}'::jsonb);
@@ -500,8 +500,8 @@ select results_eq(
 
 -- SPEC-010 (b), #519: the internal event queue. An event from pgmq raises two
 -- events; the first is then processed from the internal queue.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_type)
-values ('88889999-aaaa-bbbb-cccc-dddd00001111'::uuid, 'iqFsm', 'v1', 'fsm');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_type, fsm_instance_status)
+values ('88889999-aaaa-bbbb-cccc-dddd00001111'::uuid, 'iqFsm', 'v1', 'fsm', '"active"'::jsonb);
 select pgmq.create(queue_name := '88889999-aaaa-bbbb-cccc-dddd00001111');
 select pgmq.send(queue_name := '88889999-aaaa-bbbb-cccc-dddd00001111', msg := '{"external": 1}'::jsonb);
 
@@ -646,8 +646,8 @@ select throws_ok(
 
 -- The same message saved twice (a second fsmlet after its visibility timeout):
 -- the second macrostep is discarded, so the message is applied once.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('a5340001-0000-0000-0000-000000000000'::uuid, 'dup534', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('a5340001-0000-0000-0000-000000000000'::uuid, 'dup534', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5340001-0000-0000-0000-000000000000');
 select pgmq.send(queue_name := 'a5340001-0000-0000-0000-000000000000', msg := '{"once": 1}'::jsonb);
 select fsm_core.archive_event_from_fsm_type_worker_v2(
@@ -699,11 +699,11 @@ select results_eq(
 
 -- A terminal status starts nothing and stops everything still running: the
 -- invoke left in the totals, and the delayed event on the queue.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data, total_async_operation_queue_data)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data, total_async_operation_queue_data, fsm_instance_status)
 values ('a5340003-0000-0000-0000-000000000000'::uuid, 'term534', 'v1',
   '[{"queue_data": {"eventData": {"eventType": "xstate.after.3600000.term534.wait"}, "queueMsgId": 1}}]'::jsonb,
   '[{"invoke_id": "w", "src": "work", "async_operation_type": "internalAsyncOperation",
-     "queue_id": "term534_v1_i_work_t", "queue_msg_id": 1}]'::jsonb);
+     "queue_id": "term534_v1_i_work_t", "queue_msg_id": 1}]'::jsonb, '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5340003-0000-0000-0000-000000000000');
 select pgmq.send(queue_name := 'a5340003-0000-0000-0000-000000000000', msg := '{"timer": 1}'::jsonb, delay := 3600);
 select pgmq.send(queue_name := 'a5340003-0000-0000-0000-000000000000', msg := '{"finish": 1}'::jsonb);
@@ -757,9 +757,9 @@ select results_eq(
 );
 
 -- A cancelled schedule whose message is already gone is reported as failed.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_schedule_queue_data, fsm_instance_status)
 values ('a5340009-0000-0000-0000-000000000000'::uuid, 'fail534', 'v1',
-  '[{"queue_data": {"eventData": {"eventType": "xstate.after.5.fail534.s"}, "queueMsgId": 999}}]'::jsonb);
+  '[{"queue_data": {"eventData": {"eventType": "xstate.after.5.fail534.s"}, "queueMsgId": 999}}]'::jsonb, '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5340009-0000-0000-0000-000000000000');
 select pgmq.send(queue_name := 'a5340009-0000-0000-0000-000000000000', msg := '{"leave": 1}'::jsonb);
 select results_eq(
@@ -777,8 +777,8 @@ select results_eq(
 -- stop_child_fsm_v2 on a running child: stopped, dispatch removed, every
 -- message archived (delayed included), its own actor cancelled, its own child
 -- stopped too, a stop_child log row, and nothing sent to the parent.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('a5340005-0000-0000-0000-000000000000'::uuid, 'stopP534', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('a5340005-0000-0000-0000-000000000000'::uuid, 'stopP534', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5340005-0000-0000-0000-000000000000');
 insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status, parent_fsm_instance_id, parent_invoke_id)
 values ('a5340008-0000-0000-0000-000000000000'::uuid, 'stopG534', 'v1', '"active"'::jsonb,
@@ -854,12 +854,12 @@ select is(
 -- actor invoke X (its current message is 2 on st535_v1_i_w_t) and a child
 -- FSM invoke C (the child a5350002-...).
 -- ============================================================
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_async_operation_queue_data)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, total_async_operation_queue_data, fsm_instance_status)
 values ('a5350001-0000-0000-0000-000000000000'::uuid, 'st535', 'v1',
   '[{"invoke_id": "X", "src": "w", "async_operation_type": "internalAsyncOperation",
      "queue_id": "st535_v1_i_w_t", "queue_msg_id": 2},
     {"invoke_id": "C", "src": "kid535", "async_operation_type": "fsm",
-     "queue_id": "a5350002-0000-0000-0000-000000000000", "queue_msg_id": 1}]'::jsonb);
+     "queue_id": "a5350002-0000-0000-0000-000000000000", "queue_msg_id": 1}]'::jsonb, '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5350001-0000-0000-0000-000000000000');
 
 -- Sends eventType to the parent with the given source (NULL: none), returns
@@ -948,9 +948,9 @@ select results_eq(
 );
 
 -- Step 11: a child's result carries the source its parent's entry names.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id)
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id, fsm_instance_status)
 values ('a5350002-0000-0000-0000-000000000000'::uuid, 'kid535', 'v1',
-  'a5350001-0000-0000-0000-000000000000'::uuid, 'C');
+  'a5350001-0000-0000-0000-000000000000'::uuid, 'C', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5350002-0000-0000-0000-000000000000');
 select pgmq.send(queue_name := 'a5350002-0000-0000-0000-000000000000', msg := '{"finish": 1}'::jsonb);
 select results_eq(
@@ -966,20 +966,20 @@ select results_eq(
 -- #532: a child ending in error sends its error, not its context, as the
 -- xstate.error.actor.<id> payload; done still sends the context.
 -- ============================================================
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('a5320000-0000-0000-0000-000000000000'::uuid, 'par532', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('a5320000-0000-0000-0000-000000000000'::uuid, 'par532', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5320000-0000-0000-0000-000000000000');
 insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, parent_fsm_instance_id, parent_invoke_id, fsm_instance_error,
                                    fsm_instance_status, internal_event_queue, internal_event_count)
 values
   ('a5320001-0000-0000-0000-000000000000'::uuid, 'kid532', 'v1', 'a5320000-0000-0000-0000-000000000000'::uuid, 'E1',
-   NULL, NULL, '[]'::jsonb, 0),
+   NULL, '"active"'::jsonb, '[]'::jsonb, 0),
   ('a5320002-0000-0000-0000-000000000000'::uuid, 'kid532', 'v1', 'a5320000-0000-0000-0000-000000000000'::uuid, 'E2',
    NULL, '"active"'::jsonb, '[{"eventType": "xstate.done.state.loop"}]'::jsonb, 100),
   ('a5320003-0000-0000-0000-000000000000'::uuid, 'kid532', 'v1', 'a5320000-0000-0000-0000-000000000000'::uuid, 'E3',
-   '{"message": "earlier"}'::jsonb, NULL, '[]'::jsonb, 0),
+   '{"message": "earlier"}'::jsonb, '"active"'::jsonb, '[]'::jsonb, 0),
   ('a5320004-0000-0000-0000-000000000000'::uuid, 'kid532', 'v1', 'a5320000-0000-0000-0000-000000000000'::uuid, 'D4',
-   NULL, NULL, '[]'::jsonb, 0);
+   NULL, '"active"'::jsonb, '[]'::jsonb, 0);
 select pgmq.create(queue_name := q) from unnest(ARRAY[
   'a5320001-0000-0000-0000-000000000000', 'a5320003-0000-0000-0000-000000000000',
   'a5320004-0000-0000-0000-000000000000']) q;
@@ -1040,8 +1040,8 @@ select results_eq(
 --     drops it, so it is never sent (#533).
 -- Only invoke 3's result is applied.
 -- ============================================================
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('a5360001-0000-0000-0000-000000000000'::uuid, 're536', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('a5360001-0000-0000-0000-000000000000'::uuid, 're536', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5360001-0000-0000-0000-000000000000');
 
 create function pg_temp.send536(event_type text) returns bigint language sql as $$
@@ -1140,8 +1140,8 @@ select results_eq(
 -- events in a row: a late, duplicate save for the first must not consume the
 -- second.
 -- ============================================================
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_type)
-values ('a5460001-0000-0000-0000-000000000000'::uuid, 'iq546', 'v1', 'fsm');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_type, fsm_instance_status)
+values ('a5460001-0000-0000-0000-000000000000'::uuid, 'iq546', 'v1', 'fsm', '"active"'::jsonb);
 select pgmq.create(queue_name := 'a5460001-0000-0000-0000-000000000000');
 select pgmq.send(queue_name := 'a5460001-0000-0000-0000-000000000000', msg := '{"external": 1}'::jsonb);
 select fsm_core.archive_event_from_fsm_type_worker_v2(

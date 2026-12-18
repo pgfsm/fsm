@@ -245,7 +245,7 @@ export type Database = {
           fsm_instance_error: Json | null;
           fsm_instance_output: Json | null;
           fsm_instance_state: Json | null;
-          fsm_instance_status: Json | null;
+          fsm_instance_status: Json;
           fsm_instance_xstate_state: Json | null;
           fsm_name: string | null;
           fsm_type: string | null;
@@ -272,7 +272,7 @@ export type Database = {
           fsm_instance_error?: Json | null;
           fsm_instance_output?: Json | null;
           fsm_instance_state?: Json | null;
-          fsm_instance_status?: Json | null;
+          fsm_instance_status: Json;
           fsm_instance_xstate_state?: Json | null;
           fsm_name?: string | null;
           fsm_type?: string | null;
@@ -299,7 +299,7 @@ export type Database = {
           fsm_instance_error?: Json | null;
           fsm_instance_output?: Json | null;
           fsm_instance_state?: Json | null;
-          fsm_instance_status?: Json | null;
+          fsm_instance_status?: Json;
           fsm_instance_xstate_state?: Json | null;
           fsm_name?: string | null;
           fsm_type?: string | null;

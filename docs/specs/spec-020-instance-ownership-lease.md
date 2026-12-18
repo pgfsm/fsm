@@ -470,7 +470,8 @@ flowchart TD
   sweep never queues a duplicate.
 - The pg_cron job `schedule_all_pending` first runs a sweep, then drains as
   today. The sweep enqueues a `'resume'` for every instance that:
-  - is active (`fsm_instance_status` is NULL or `'active'`);
+  - is active (`fsm_instance_status` is `"active"`; until fsm_core 1.7.0 a NULL
+    status also meant active, #817);
   - is not owned (§1);
   - has work waiting: pgmq messages on its queue, or a non-empty
     `internal_event_queue` (a delayed event counts once it fires into the

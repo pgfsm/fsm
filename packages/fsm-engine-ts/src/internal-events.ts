@@ -31,11 +31,13 @@ export function hasInternalEvents(archiveResult: Json): boolean {
 }
 
 /**
- * Whether an instance status takes more events: `active`, or none yet (a new
- * instance). `done`, `error` and `stopped` don't (SPEC-011, #534).
+ * Whether an instance status takes more events: only `active`. `done`,
+ * `error` and `stopped` don't (SPEC-011, #534). fsm_core 1.7.0 creates every
+ * instance `active` and refuses a NULL status (#817), so a missing status is
+ * not active: it can only come from a read that failed.
  */
 export function isActiveStatus(status: Json | undefined): boolean {
-  return status === null || status === undefined || status === "active";
+  return status === "active";
 }
 
 /**
