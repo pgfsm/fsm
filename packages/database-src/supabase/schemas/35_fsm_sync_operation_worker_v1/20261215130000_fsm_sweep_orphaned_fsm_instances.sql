@@ -31,7 +31,7 @@ BEGIN
   FOR candidate IN
     SELECT i.id, i.fsm_name, i.fsm_version, i.internal_event_queue
     FROM fsm_core.fsm_instance i
-    WHERE (i.fsm_instance_status IS NULL OR i.fsm_instance_status = '"active"'::jsonb)
+    WHERE i.fsm_instance_status = '"active"'::jsonb
       AND (i.worker_lock_expires_at IS NULL OR i.worker_lock_expires_at <= fsm_core.tx_now())
       AND NOT EXISTS (
         SELECT 1 FROM fsm_core.fsm_instance_and_fsm_workerlet d

@@ -233,9 +233,12 @@ jobs:
             echo "fsm_core $VERSION is older than $highest: not marked Latest." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           # A version's own notes (upgrade steps, SPEC-020), when it has some.
+          # Relative to the job's working directory, packages/database-src.
           version_notes=""
-          if [[ -f "packages/database-src/release-notes/$VERSION.md" ]]; then
-            version_notes="$(cat "packages/database-src/release-notes/$VERSION.md")"
+          if [[ -f "release-notes/$VERSION.md" ]]; then
+            version_notes="$(cat "release-notes/$VERSION.md")"
+          else
+            echo "No release-notes/$VERSION.md: the release gets the standard text only." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --latest="$latest" --title "fsm_core $VERSION" --notes "$(cat <<EOF

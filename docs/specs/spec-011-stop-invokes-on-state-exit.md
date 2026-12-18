@@ -329,7 +329,7 @@ macrosteps" below); everything after them is skipped.
 flowchart TD
     start(["fsmlet calls archive_event_from_fsm_type_worker_v2<br/>with the transition it computed"])
     s1["1 · Lock the instance row<br/>FOR NO KEY UPDATE"]
-    s2{"2 · Row status active?<br/>(no status yet counts as active)"}
+    s2{"2 · Row status active?<br/>(created active; before #817 no status yet counted as active)"}
     d1["Archive the processed pgmq message, if any"]
     src{"3 · Which kind of event?"}
     head{"Is it still the head of<br/>internal_event_queue?"}

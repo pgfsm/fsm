@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(19);
 
 select has_function('fsm_core', 'send_event_to_fsm_queue_with_event_logs_v2',
   ARRAY['uuid', 'text', 'text', 'text', 'text', 'jsonb', 'integer', 'text', 'jsonb', 'text', 'timestamptz', 'integer', 'timestamptz', 'jsonb'],
@@ -24,8 +24,8 @@ select throws_ok(
 
 delete from fsm_core.fsm_instance_queue_event_logs where fsm_instance_id = '99999999-1111-2222-3333-444444444444'::uuid;
 delete from fsm_core.fsm_instance where id = '99999999-1111-2222-3333-444444444444'::uuid;
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('99999999-1111-2222-3333-444444444444'::uuid, 'sendFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('99999999-1111-2222-3333-444444444444'::uuid, 'sendFsm', 'v1', '"active"'::jsonb);
 select pgmq.create(queue_name := '99999999-1111-2222-3333-444444444444');
 
 select results_eq(
@@ -124,6 +124,33 @@ select results_eq(
   $$ values ('99999999-1111-2222-3333-444444444444'::uuid, '0.createFsm.Invoking'::text,
              false) $$,
   'a child instance records its parent and invoke id on its row; its start event has no reply-to (#523, #526)'
+);
+
+-- #817: an instance's status is always stated, never NULL.
+select results_eq(
+  $$ select fsm_instance_status from fsm_core.fsm_instance where fsm_name = 'createFsm' and fsm_version = 'v1' $$,
+  $$ values ('"active"'::jsonb) $$,
+  'a created instance is "active", not NULL (#817)'
+);
+select throws_ok(
+  $$ insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
+     values ('81781781-0000-0000-0000-000000000001'::uuid, 'createFsm', 'v1') $$,
+  '23502', NULL,
+  'an instance inserted without a status is refused: there is no default (#817)'
+);
+select throws_ok(
+  $$ insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+     values ('81781781-0000-0000-0000-000000000002'::uuid, 'createFsm', 'v1', '"completed"'::jsonb) $$,
+  '23514', NULL,
+  'a status other than active, done, error or stopped is refused (#817)'
+);
+select throws_ok(
+  $$ select fsm_core.archive_event_from_fsm_type_worker_v2(
+       (select id::text from fsm_core.fsm_instance where fsm_name = 'createFsm' and fsm_version = 'v1'),
+       NULL::bigint, NULL, NULL, NULL, NULL, NULL, NULL,
+       NULL::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb) $$,
+  'P0001', NULL,
+  'the archive refuses a step that doesn''t say which status it leaves the instance in (#817)'
 );
 
 select * from finish();

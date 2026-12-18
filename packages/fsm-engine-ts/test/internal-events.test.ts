@@ -111,10 +111,11 @@ Deno.test("internalEventMessage: an internal event is a queue message with no ms
   });
 });
 
-Deno.test("isActiveStatus: only active, or no status yet, takes more events (#534)", () => {
+Deno.test("isActiveStatus: only active takes more events (#534, #817)", () => {
   assertEquals(isActiveStatus("active"), true);
-  assertEquals(isActiveStatus(null), true);
-  assertEquals(isActiveStatus(undefined), true);
+  // An instance is created "active" (#817): no status is not a state.
+  assertEquals(isActiveStatus(null), false);
+  assertEquals(isActiveStatus(undefined), false);
   assertEquals(isActiveStatus("done"), false);
   assertEquals(isActiveStatus("error"), false);
   assertEquals(isActiveStatus("stopped"), false);

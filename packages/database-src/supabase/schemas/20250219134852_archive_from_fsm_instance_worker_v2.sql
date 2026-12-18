@@ -285,7 +285,7 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('status', 'fsm_not_found', 'fsm_instance_id', input_fsm_instance_id);
     END IF;
-    IF COALESCE(instance_row.fsm_instance_status #>> '{}', 'active') <> 'active' THEN
+    IF instance_row.fsm_instance_status <> '"active"'::jsonb THEN
         RETURN jsonb_build_object(
             'status', 'not_active',
             'fsm_instance_id', input_fsm_instance_id,
@@ -652,9 +652,9 @@ BEGIN
     --    archive returns (the stop may have archived it already), so it isn't
     --    delivered again; an internal event has nothing to archive. Checked
     --    before the internal-queue head below: a stop clears that queue, and the
-    --    reason is that the instance stopped. (A new instance has no status yet:
-    --    it is active.)
-    IF COALESCE(instance_row.fsm_instance_status #>> '{}', 'active') <> 'active' THEN
+    --    reason is that the instance stopped. (An instance is created
+    --    "active", #817.)
+    IF instance_row.fsm_instance_status <> '"active"'::jsonb THEN
         IF remove_current_queue_msg_id IS NOT NULL THEN
             PERFORM pgmq.archive(queue_name := remove_from_current_fsm_instance_queue_id, msg_id := remove_current_queue_msg_id);
         END IF;
@@ -923,7 +923,12 @@ BEGIN
                 max_internal_events, processed_internal_event->>'eventType')
         );
     END IF;
-    final_status := COALESCE(saved_status #>> '{}', 'active');
+    -- The step must say which status it leaves the instance in (#817): the
+    -- column has no default and no NULL.
+    IF saved_status IS NULL THEN
+        RAISE EXCEPTION 'archive_event_from_fsm_type_worker_v2: fsm_instance_data_save_fsm_status is required (active, done, error or stopped)';
+    END IF;
+    final_status := saved_status #>> '{}';
 
     -- 7. The entry side, only while active: a finished machine starts nothing.
     IF final_status = 'active' THEN
@@ -1055,7 +1060,7 @@ BEGIN
     --     only read, never locked: the event-log insert takes FOR KEY SHARE on
     --     it, which doesn't conflict with the parent's own FOR NO KEY UPDATE.
     IF instance_row.parent_fsm_instance_id IS NOT NULL
-        AND final_status IN ('done', 'completed', 'final', 'error')
+        AND final_status IN ('done', 'error')
     THEN
         SELECT p.fsm_name, p.fsm_version
         INTO child_parent_fsm_name, child_parent_fsm_version

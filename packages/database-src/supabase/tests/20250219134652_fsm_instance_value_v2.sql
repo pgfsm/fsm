@@ -26,8 +26,8 @@ values
   ('sv.tv1.root.p1.c1', 'root.p1.c1', 'root.p1.c1', 'root.p1.c1', 'c1', 'root.p1', 'atomic', 3, NULL, NULL, 'sv', 'tv1'),
   ('sv.tv1.root.p1.c2', 'root.p1.c2', 'root.p1.c2', 'root.p1.c2', 'c2', 'root.p1', 'atomic', 4, NULL, NULL, 'sv', 'tv1');
 
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_state)
-values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'::uuid, 'sv', 'tv1', '{"p1": "c1"}'::jsonb);
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_state, fsm_instance_status)
+values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'::uuid, 'sv', 'tv1', '{"p1": "c1"}'::jsonb, '"active"'::jsonb);
 
 select results_eq(
   $$ select (r->'fsm_instance_row'->>'id')::uuid, (r->'fsm_instance_row'->>'fsm_name'), (r->'fsm_instance_row'->>'fsm_version')

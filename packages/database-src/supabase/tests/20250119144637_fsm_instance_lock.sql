@@ -24,8 +24,8 @@ select hasnt_function('fsm_core', 'pg_try_advisory_lock', 'the unused pg_try_adv
 select hasnt_function('fsm_core', 'pg_advisory_unlock', 'the unused pg_advisory_unlock wrappers are dropped (§9)');
 
 -- Tier 2: lock, renew, unlock.
-insert into fsm_core.fsm_instance (id, fsm_name, fsm_version)
-values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'lockFsm', 'v1');
+insert into fsm_core.fsm_instance (id, fsm_name, fsm_version, fsm_instance_status)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'lockFsm', 'v1', '"active"'::jsonb);
 
 select is(fsm_core.lock_fsm_instance('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'fsmlet-a', 60),
   1::bigint, 'locking a fresh instance succeeds with epoch 1');

@@ -8,7 +8,9 @@
  * starts calling SQL that a newer fsm_core adds; fsm_core of a later major
  * version is refused too (a major bump means a breaking SQL change).
  */
-// 1.6.0: the instance lease and fencing epoch (SPEC-020, #813):
+// 1.7.0: every instance has an explicit status, "active" when created, and
+// the engine no longer treats NULL as active (#817). Before that, 1.6.0: the
+// instance lease and fencing epoch (SPEC-020, #813):
 // lock_fsm_instance takes a lease and returns an epoch, renew_fsm_instance_lease,
 // unlock and the archive take the epoch. An older fsmlet can't run against it,
 // and this one can't run against an older fsm_core. Before that, 1.5.0:
@@ -16,7 +18,7 @@
 // unassign_scheduled_for_fsmlet (#749). Before that, 1.4.2: the engine's
 // SPEC-019 effects cancel scheduled events by sendId (1.4.1, #792) and order
 // raised events by the done.state events' fsmOrder (1.4.2, #779).
-export const FSM_CORE_MIN_VERSION = "1.6.0";
+export const FSM_CORE_MIN_VERSION = "1.7.0";
 
 /** A pg Pool or PoolClient: anything that runs a parameterless query. */
 export interface FsmCoreQueryable {
