@@ -11,6 +11,7 @@ import {
   fsmJsonDigest,
   loadFsmDefinitions,
   sendEventToFsmQueueWithEventLogs,
+  stopEventForFsmWorker,
 } from "@pgfsm/db";
 import type { Json } from "@pgfsm/db/database.types";
 import { startFsmlet } from "../src/fsmlet/fsmlet.ts";
@@ -308,6 +309,63 @@ Deno.test(
           );
         } finally {
           release();
+          controller.abort();
+          await handle.daemon;
+          await handle.pool?.end();
+        }
+      },
+    );
+  },
+);
+
+// #816: the API's stop (stop_event_for_fsm_worker_v2, the same call
+// POST /instances/{id}/stop makes) stops a running instance: no more events
+// are applied, its status is stopped, and its worker lets it go.
+Deno.test(
+  "#816: stopping a running instance stops its worker; later events aren't applied",
+  integration,
+  async () => {
+    await withInstance(
+      async ({ name, instanceId, pool, digest, send, row }) => {
+        const controller = new AbortController();
+        const handle = await startFsmlet(
+          { connectionString: DATABASE_URL! },
+          [record(name)],
+          [{ fsmName: name, fsmVersion: "v1", fsmJsonSha256: digest }],
+          { signal: controller.signal, instanceLeaseSeconds: 30 },
+        );
+        try {
+          await send(1);
+          await waitFor(
+            "event 1",
+            row,
+            (r) => (r.seen?.length ?? 0) >= 1,
+            30_000,
+          );
+          assert(handle.getActiveWorkerIds().includes(instanceId));
+
+          const stopped = await stopEventForFsmWorker(
+            { db: pool, useSupabase: false },
+            instanceId,
+          );
+          assertEquals(stopped.status, "stopped");
+          await waitFor(
+            "its worker to exit",
+            () => Promise.resolve(handle.getActiveWorkerIds()),
+            (ids) => !ids.includes(instanceId),
+            15_000,
+          );
+
+          await send(2);
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          const after = await pool.query(
+            `SELECT fsm_instance_status, fsm_instance_context->'seen' AS seen
+           FROM fsm_core.fsm_instance WHERE id = $1`,
+            [instanceId],
+          );
+          assertEquals(after.rows[0].fsm_instance_status, "stopped");
+          assertEquals(after.rows[0].seen, [1], "event 2 isn't applied");
+        } finally {
           controller.abort();
           await handle.daemon;
           await handle.pool?.end();

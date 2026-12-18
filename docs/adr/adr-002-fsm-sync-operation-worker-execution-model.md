@@ -399,12 +399,12 @@ Three components, one PostgreSQL database, two pg_notify channels per fsmlet:
 
 ### Key PostgreSQL functions
 
-| Function                                  | Role                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------ |
-| `fsm_core.enqueue_fsm_dispatch_v2`        | INSERT + pg_notify scheduler — replaces pgmq send                        |
-| `fsm_core.schedule_next_pending`          | SELECT FOR UPDATE SKIP LOCKED + filter/score + UPDATE + pg_notify fsmlet |
-| `fsm_core.resume_event_for_fsm_worker_v2` | Lookup fsm_name/version + enqueue_fsm_dispatch_v2 in one call            |
-| `fsm_core.stop_event_for_fsm_worker_v2`   | DELETE from fsm_dispatch_queue — cancels pre-claim; no pg_notify needed  |
+| Function                                  | Role                                                                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fsm_core.enqueue_fsm_dispatch_v2`        | INSERT + pg_notify scheduler — replaces pgmq send                                                                                                  |
+| `fsm_core.schedule_next_pending`          | SELECT FOR UPDATE SKIP LOCKED + filter/score + UPDATE + pg_notify fsmlet                                                                           |
+| `fsm_core.resume_event_for_fsm_worker_v2` | Lookup fsm_name/version + enqueue_fsm_dispatch_v2 in one call                                                                                      |
+| `fsm_core.stop_event_for_fsm_worker_v2`   | Calls `stop_fsm_instance_v2`: status stopped, dispatch cancelled, queue archived, worker woken and fenced (#816; it used to only cancel pre-claim) |
 
 ### What Stage 3 solves that Stage 2 did not
 

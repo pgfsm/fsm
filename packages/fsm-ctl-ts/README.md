@@ -40,7 +40,7 @@ creates already pins this package as `npm run db:load`.
 | `instance create -n <fsm> -V <version>`   | operator | Create an instance (`--input <json>` for the initial context) and enqueue it                                                    |
 | `instance resume -q <id>`                 | operator | Re-enqueue an existing instance                                                                                                 |
 | `instance send -q <id> -e <event>`        | operator | Send an event (`--event-data <json>` for its payload)                                                                           |
-| `instance stop -q <id>`                   | operator | Stop the worker running the instance                                                                                            |
+| `instance stop -q <id>`                   | operator | Stop the instance: status `stopped`, its worker, invokes and child FSMs stop (`not_active` if it had already finished)          |
 | `instance list [-n <fsm>] [--status <s>]` | operator | Instances, newest first, filtered in the database (`--limit`, default 50)                                                       |
 | `instance get -q <id>`                    | operator | One instance: status, state, context, error                                                                                     |
 | `key create\|list\|revoke`                | admin    | API keys                                                                                                                        |

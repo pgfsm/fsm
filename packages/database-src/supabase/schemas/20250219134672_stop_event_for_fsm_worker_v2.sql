@@ -5,11 +5,15 @@ DROP FUNCTION IF EXISTS fsm_core.stop_event_for_fsm_worker_v1(uuid);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- stop_event_for_fsm_worker_v2
--- Scheduler-model stop flow: cancels any pending or scheduled dispatch entry
--- from fsm_instance_and_fsm_workerlet. Does NOT unlock the advisory lock (no lock model)
--- and does NOT pg_notify (no live worker to signal — the entry is cancelled
--- before a fsmlet ever claims it). If the entry was already claimed and is
--- running, the dispatch row no longer exists; this is a no-op for that case.
+-- The API's stop (POST /instances/{id}/stop, as fsm_operator). It stops the
+-- instance as XState stops an actor, through stop_fsm_instance_v2 (#816):
+-- status "stopped", its dispatch entries cancelled, its queue archived, its
+-- worker woken with xstate.stop and fenced (the epoch moves on, SPEC-020),
+-- and its invokes and child FSMs stopped. It used to cancel only the pending
+-- dispatch entries, so a running instance kept running.
+-- Returns stop_fsm_instance_v2's result: status "stopped"; "not_active" with
+-- the fsm_instance_status it already had (done, error or stopped); or
+-- "fsm_not_found".
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION fsm_core.stop_event_for_fsm_worker_v2(
     input_fsm_instance_id uuid
@@ -17,57 +21,8 @@ CREATE OR REPLACE FUNCTION fsm_core.stop_event_for_fsm_worker_v2(
 RETURNS jsonb
 LANGUAGE plpgsql
 AS $$
-DECLARE
-    instance_row    fsm_core.fsm_instance%ROWTYPE;
-    cancelled_count int;
-    event_log_id    uuid;
 BEGIN
-    -- 1. Fetch instance row
-    SELECT * INTO instance_row
-    FROM fsm_core.fsm_instance
-    WHERE id = input_fsm_instance_id;
-
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object(
-            'status',          'fsm_not_found',
-            'fsm_instance_id', input_fsm_instance_id
-        );
-    END IF;
-
-    -- 2. Guard: nothing to cancel if instance is in a terminal state
-    --    (fsm_instance_status can be inspected here if needed in the future)
-
-    -- 3. Cancel any pending or scheduled dispatch entry for this instance.
-    DELETE FROM fsm_core.fsm_instance_and_fsm_workerlet
-    WHERE fsm_instance_id = input_fsm_instance_id
-      AND status IN ('pending', 'scheduled');
-    GET DIAGNOSTICS cancelled_count = ROW_COUNT;
-
-    -- 4. Log
-    INSERT INTO fsm_core.fsm_instance_queue_event_logs (
-        fsm_instance_id,
-        event_name,
-        event_status,
-        event_data,
-        execution_finished_at
-    ) VALUES (
-        input_fsm_instance_id,
-        'stop_worker',
-        'cancelled',
-        jsonb_build_object(
-            'triggered_by',    'stop_event_for_fsm_worker_v2',
-            'cancelled_count', cancelled_count
-        ),
-        fsm_core.tx_now()
-    ) RETURNING fsm_instance_queue_event_log_id INTO event_log_id;
-
-    -- 5. Return
-    RETURN jsonb_build_object(
-        'status',          CASE WHEN cancelled_count > 0 THEN 'cancelled' ELSE 'not_queued' END,
-        'fsm_instance_id', input_fsm_instance_id,
-        'cancelled_count', cancelled_count,
-        'event_log_id',    event_log_id
-    );
+    RETURN fsm_core.stop_fsm_instance_v2(input_fsm_instance_id, 'stop_fsm_instance');
 END;
 $$;
 

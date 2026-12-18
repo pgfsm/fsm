@@ -131,15 +131,30 @@ export const resume: AppRouteHandler<ResumeRoute> = async (c) => {
   }
 };
 
+// One call: stop_event_for_fsm_worker_v2 stops the instance as XState stops
+// an actor (#816): status stopped, its worker woken and fenced, its invokes
+// and child FSMs stopped. Stopping one that already finished changes nothing
+// and says so (not_active, with the status it has).
 export const stop: AppRouteHandler<StopRoute> = async (c) => {
   const deps = { db: c.get("db"), useSupabase: false };
   const { id } = c.req.valid("param");
   try {
-    if (!(await getFSMData(deps, id))) {
+    const result = await stopEventForFsmWorker(deps, id);
+    if (result.status === "fsm_not_found") {
       return c.json(NOT_FOUND, HttpStatusCodes.NOT_FOUND);
     }
-    await stopEventForFsmWorker(deps, id);
-    return c.json({}, HttpStatusCodes.OK);
+    return c.json(
+      {
+        data: {
+          status: result.status,
+          fsm_instance_id: result.fsm_instance_id,
+          fsm_instance_status: result.status === "stopped"
+            ? "stopped"
+            : result.fsm_instance_status ?? null,
+        },
+      },
+      HttpStatusCodes.OK,
+    );
   } catch (err) {
     logger.error("POST /instances/{id}/stop: {error}", { id, error: err });
     return c.json(UNEXPECTED, HttpStatusCodes.INTERNAL_SERVER_ERROR);

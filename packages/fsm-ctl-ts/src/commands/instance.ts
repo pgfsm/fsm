@@ -199,11 +199,24 @@ async function viaApi(
       };
     }
     case "stop": {
-      await apiRequest(api, "POST", `${instancePath(a.queueName!)}/stop`);
-      logger.info("Stop signal sent for worker: {queueName}", {
-        queueName: a.queueName,
-      });
-      return { fsm_instance_id: a.queueName!, stop_signal_sent: true };
+      // stopped, or not_active when it had already finished (#816).
+      const { data } = await apiRequest<
+        {
+          data: {
+            status: "stopped" | "not_active";
+            fsm_instance_id: string;
+            fsm_instance_status: unknown;
+          };
+        }
+      >(api, "POST", `${instancePath(a.queueName!)}/stop`);
+      logger.info(
+        `Instance ${data.fsm_instance_id}: ${
+          data.status === "stopped"
+            ? "stopped"
+            : `already ${String(data.fsm_instance_status)}, nothing to stop`
+        }`,
+      );
+      return data;
     }
   }
 }
