@@ -27,6 +27,7 @@ export type {
   FsmDispatchType,
   ListFsmInstancesOptions,
   ResumeEventResult,
+  StopEventResult,
 } from "./35_fsm_sync_operation_worker_v1/fsmctl.ts";
 
 export {

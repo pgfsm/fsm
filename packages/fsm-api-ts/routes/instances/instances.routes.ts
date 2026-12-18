@@ -137,8 +137,15 @@ export const stop = createRoute({
   tags,
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
-      z.object({}),
-      "The instance's worker was told to stop",
+      z.object({
+        data: z.object({
+          status: z.enum(["stopped", "not_active"]),
+          fsm_instance_id: z.string(),
+          /** "stopped" now, or the status it already had (not_active). */
+          fsm_instance_status: z.unknown(),
+        }),
+      }),
+      "The instance was stopped (stopped), or had already finished (not_active, with its status)",
     ),
     [HttpStatusCodes.NOT_FOUND]: instanceNotFound,
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(errorSchema, "Error"),

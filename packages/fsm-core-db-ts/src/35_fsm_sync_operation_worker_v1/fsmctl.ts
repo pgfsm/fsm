@@ -33,6 +33,22 @@ type SendEventArgs = DatabaseGenerated["fsm_core"]["Functions"][
 
 export type FsmDispatchType = "start" | "resume";
 
+/**
+ * What stopping an instance did (#816): `stopped`; `not_active` when it had
+ * already finished (`fsm_instance_status` done, error or stopped); or
+ * `fsm_not_found`.
+ */
+export type StopEventResult = {
+  status: "stopped" | "not_active" | "fsm_not_found";
+  fsm_instance_id: string;
+  /** With `not_active`: the status it already had. */
+  fsm_instance_status?: Json;
+  cancelled_dispatch_count?: number;
+  archived_msg_ids?: number[];
+  stopped_invokes?: Json[];
+  event_log_id?: string;
+};
+
 export type ResumeEventResult = {
   status: "queued" | "fsm_not_found";
   fsm_instance_id: string;
@@ -161,10 +177,18 @@ export async function createFsmInstanceFromName(
   }
 }
 
+/**
+ * Stops an instance as XState stops an actor (#816), through
+ * stop_event_for_fsm_worker_v2 → stop_fsm_instance_v2: status stopped, its
+ * dispatch entries cancelled, its queue archived, its worker woken and fenced,
+ * its invokes and child FSMs stopped.
+ */
 export async function stopEventForFsmWorker(
   deps: DBDeps,
-  input_fsm_instance_id: string, // uuid — regen types after migration: DatabaseGenerated["fsm_core"]["Functions"]["stop_event_for_fsm_worker_v2"]["Args"]["input_fsm_instance_id"]
-): Promise<Json> {
+  input_fsm_instance_id: DatabaseGenerated["fsm_core"]["Functions"][
+    "stop_event_for_fsm_worker_v2"
+  ]["Args"]["input_fsm_instance_id"],
+): Promise<StopEventResult> {
   try {
     const STOP_EVENT_FN =
       `${FSM_SCHEMA}.stop_event_for_fsm_worker_${FSM_SCHEMA_FN_VERSION}`;
@@ -173,13 +197,13 @@ export async function stopEventForFsmWorker(
         $1::uuid
       ) AS result;
     `;
-    const res = await deps.db.query<{ result: Json }>(text, [
+    const res = await deps.db.query<{ result: StopEventResult }>(text, [
       input_fsm_instance_id,
     ]);
-    return res.rows?.[0]?.result ?? null;
+    return res.rows[0].result;
   } catch (err) {
     logger.error("Error in stopEventForFsmWorker: {error}", { error: err });
-    throw new Error("Failed to stop FSM worker event", { cause: err });
+    throw new Error("Failed to stop the FSM instance", { cause: err });
   }
 }
 

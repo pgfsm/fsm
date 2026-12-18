@@ -296,20 +296,20 @@ admin key (`Authorization: Bearer pgfsm_…`, SPEC-009 §3), `/admin/*` an admin
 key on an API started with `--enable-admin-api`, unless the server runs with
 `--no-auth`:
 
-| HTTP route                                              | `pgfsmctl` equivalent        | Body / response                                                                |
-| ------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------ |
-| `GET /instances?fsm_name=&fsm_version=&status=&limit=`  | `instance list`              | Newest first, filtered in the database; `limit` 1–1000, default 50             |
-| `GET /instances/{id}`                                   | `instance get`               | `{ fsm_instance_row, resolved_state_value }`; 404 if unknown                   |
-| `GET /definitions?fsm_name=&fsm_version=`               | `fsm list`                   | Loaded definitions with their SHA-256 digest (operator key, #661)              |
-| `GET /definitions/{fsmName}`                            |                              | That FSM's loaded versions; 404 if none                                        |
-| `GET /definitions/{fsmName}/versions/{fsmVersion}`      | `fsm get <name>/<version>`   | `{ fsm_name, fsm_version, fsm_json }`; 404 if not loaded                       |
-| `POST /instances`                                       | `instance create`            | `{ fsm_name, fsm_version, input? }`: creates it and enqueues it for scheduling |
-| `POST /instances/{id}/events`                           | `instance send`              | `{ type, ...payload }`; 404 if unknown                                         |
-| `POST /instances/{id}/resume`                           | `instance resume`            | none; 404 if unknown                                                           |
-| `POST /instances/{id}/stop`                             | `instance stop`              | none; 404 if unknown                                                           |
-| `POST /admin/definitions`                               | `fsm load`                   | `{ definitions: [{ fsmName, fsmVersion, fsmJson }] }`                          |
-| `GET/POST /admin/keys`, `DELETE /admin/keys/{idOrName}` | `key list\|create\|revoke`   | API keys                                                                       |
-| `GET/POST /admin/scheduler`                             | `scheduler status\|register` | The pg_cron job; POST takes an optional `{ schedule }`, 422 if pg_cron rejects |
+| HTTP route                                              | `pgfsmctl` equivalent        | Body / response                                                                                  |
+| ------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /instances?fsm_name=&fsm_version=&status=&limit=`  | `instance list`              | Newest first, filtered in the database; `limit` 1–1000, default 50                               |
+| `GET /instances/{id}`                                   | `instance get`               | `{ fsm_instance_row, resolved_state_value }`; 404 if unknown                                     |
+| `GET /definitions?fsm_name=&fsm_version=`               | `fsm list`                   | Loaded definitions with their SHA-256 digest (operator key, #661)                                |
+| `GET /definitions/{fsmName}`                            |                              | That FSM's loaded versions; 404 if none                                                          |
+| `GET /definitions/{fsmName}/versions/{fsmVersion}`      | `fsm get <name>/<version>`   | `{ fsm_name, fsm_version, fsm_json }`; 404 if not loaded                                         |
+| `POST /instances`                                       | `instance create`            | `{ fsm_name, fsm_version, input? }`: creates it and enqueues it for scheduling                   |
+| `POST /instances/{id}/events`                           | `instance send`              | `{ type, ...payload }`; 404 if unknown                                                           |
+| `POST /instances/{id}/resume`                           | `instance resume`            | none; 404 if unknown                                                                             |
+| `POST /instances/{id}/stop`                             | `instance stop`              | `{ status: stopped \| not_active, fsm_instance_id, fsm_instance_status }`; 404 if unknown (#816) |
+| `POST /admin/definitions`                               | `fsm load`                   | `{ definitions: [{ fsmName, fsmVersion, fsmJson }] }`                                            |
+| `GET/POST /admin/keys`, `DELETE /admin/keys/{idOrName}` | `key list\|create\|revoke`   | API keys                                                                                         |
+| `GET/POST /admin/scheduler`                             | `scheduler status\|register` | The pg_cron job; POST takes an optional `{ schedule }`, 422 if pg_cron rejects                   |
 
 All of them need the pg_cron job and a running fsmlet to pick the work up.
 

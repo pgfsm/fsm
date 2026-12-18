@@ -496,7 +496,17 @@ Deno.test(
           (await post(`/instances/${instanceId}/resume`)).status,
           200,
         );
-        assertEquals((await post(`/instances/${instanceId}/stop`)).status, 200);
+        // #816: the stop really stops it, and a second one says so.
+        const stop = await post(`/instances/${instanceId}/stop`);
+        assertEquals(stop.status, 200);
+        assertEquals((await stop.json()).data, {
+          status: "stopped",
+          fsm_instance_id: instanceId,
+          fsm_instance_status: "stopped",
+        });
+        const again = await post(`/instances/${instanceId}/stop`);
+        assertEquals(again.status, 200);
+        assertEquals((await again.json()).data.status, "not_active");
 
         // An unknown instance is 404 on every per-instance route.
         const unknown = crypto.randomUUID();

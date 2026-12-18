@@ -496,8 +496,20 @@ Deno.test({
       );
       assertEquals(stopped.code, 0, stopped.out);
       assertEquals(JSON.parse(stopped.stdout), {
+        status: "stopped",
         fsm_instance_id: id,
-        stop_signal_sent: true,
+        fsm_instance_status: "stopped",
+      });
+      // Stopping it again changes nothing and says so (#816).
+      const again = await pgfsmctl(
+        ["instance", "stop", "-q", id, "-o", "json"],
+        asOperator,
+      );
+      assertEquals(again.code, 0, again.out);
+      assertEquals(JSON.parse(again.stdout), {
+        status: "not_active",
+        fsm_instance_id: id,
+        fsm_instance_status: "stopped",
       });
 
       // An unknown instance is exit 4 over the API, for each verb.
