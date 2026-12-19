@@ -17,11 +17,10 @@ full steps, including what the diff misses, are in
 npm run supabase:start              # start local Supabase
 npm run supabase:db:reset           # reset and re-run all migrations
 npm run supabase:gen:types          # regenerate TypeScript types
+npm run supabase:test:db            # pgTAP tests in supabase/tests/ (CI runs this)
 
-# restart, diff schema, and regenerate types — pick the version bump:
-npm run supabase:restart:with:diff:withUpgradeScript:patch
-npm run supabase:restart:with:diff:withUpgradeScript:minor
-npm run supabase:restart:with:diff:withUpgradeScript:major
+# a new fsm_core version (upgrade script + full scripts) — pick the bump:
+npm run generateBothPgextAndFullsqlscript -- patch   # or minor / major
 
 # regenerate fsm-compiler-ts's FsmMachineJson type from fsm.machine.schema.v3.json
 npm run generate:fsm-types          # (or: deno task generate:fsm-types)
@@ -30,10 +29,10 @@ npm run generate:fsm-types          # (or: deno task generate:fsm-types)
 npm run generate:pg-types           # (or: deno task generate:pg-types)
 ```
 
-A new fsm_core version starts with the Deno flow, which writes the upgrade
-script and also sets `fsm_core.version()` (in
-`schemas/10_ext_helper/…_fsm_core_version.sql`) to the new version before
-diffing:
+`generateBothPgextAndFullsqlscript` runs two steps, which can also be run on
+their own. The first is the Deno flow, which writes the upgrade script and also
+sets `fsm_core.version()` (in `schemas/10_ext_helper/…_fsm_core_version.sql`) to
+the new version before diffing:
 
 ```bash
 deno run --allow-all supabase-restart-with-diff.ts patch   # or minor / major
@@ -47,9 +46,10 @@ and it starts faster with far less memory. `--enable_all_supabase_service` (or
 `generate-both-pgext-and-fullsqlscript.ts` takes the same flag and passes it on.
 
 It takes the version from `supabase/migrations/` (highest + bump) and writes
-`fsm_core--<from>--<to>.sql` there. The upgrade script still needs its
-hand-written parts (`require_version`, roles, grants; see Access control). The
-full scripts come from `supabase-dump-for-full-version.ts`, not the diff.
+`fsm_core--<from>--<to>.sql` there, topped with `SQL_LICENSE_HEADER` and
+`require_version('<from>')`. The upgrade script still needs its hand-written
+parts (roles, grants; see Access control). The full scripts come from the second
+step, `supabase-dump-for-full-version.ts`, not the diff.
 
 `supabase-dump-for-full-version.ts [patch|minor|major] [--db-url <url>]` (or
 `--version <x.y.z>`) writes `all-output/fsm_core--<v>.sql` from two dumps of the
@@ -69,12 +69,18 @@ SPEC-017), including 1.2.0's: it was never released before SPEC-017, so 1.2.0 is
 fsm_core's first AGPL release. The CLI's pg_dump is 15.x, so it can only dump
 Postgres 15.
 
-> There's no bare `supabase:restart:with:diff` script — always specify `patch` /
-> `minor` / `major` (see `package.json` for the full script list, including
-> `buildBothPgextAndFullsqlscript` for the pgxn extension release flow).
+> Don't create a version with the older npm chain
+> `supabase:restart:with:diff:withUpgradeScript:<patch|minor|major>`: it runs a
+> bare `supabase db diff` and so skips what the Deno flow adds (the
+> `fsm_core.version()` bump, `SQL_LICENSE_HEADER`, `require_version`), and it
+> starts every Supabase service. Its upgrade script fails the "Every new
+> version's migration must" rules below.
 
-All `supabase:*` scripts accept a `SUPABASE_WORKDIR` env var (default `.`) that
-they forward to the Supabase CLI's `--workdir` flag.
+`supabase:start`, `supabase:stop`, `supabase:gen:types` and the
+`supabase:db:diff:…` scripts accept a `SUPABASE_WORKDIR` env var (default `.`)
+that they forward to the Supabase CLI's `--workdir` flag. The others
+(`supabase:db:reset`, `supabase:db:migrate`, `supabase:test:db`, …) don't: run
+them from this directory.
 
 ## Access control (`schemas/40_access_control/`, SPEC-009 §1–2)
 
@@ -117,7 +123,9 @@ plain-SQL install, run as a non-superuser that owns the database, and
 `full-release/full-release-<v>/` and stops, saying how to create it, when it's
 missing. `fsm-core-release.yml` releases from an `fsm_core-v<version>` tag (see
 `docs/guides/release.md`): tag check, build, compare on PostgreSQL 15 to 18,
-PGXN upload (when its secrets are set), then the GitHub release.
+PGXN upload (when its secrets are set), then the GitHub release. A version's own
+notes (upgrade steps and the like), when it has some, go in
+`release-notes/<v>.md`; the release appends them to the standard text.
 
 The chain starts at the 1.2.0 baseline, `fsm_core--1.2.0.sql` (#697): the
 unreleased 1.0.0 → 2.3.1 chain squashed into a copy of
@@ -201,7 +209,22 @@ nothing calls it, and the simulator mustn't.
 ## The local Supabase project
 
 `supabase/` backs the API and everything else in this repo. (The second,
-`full-ext/` project for the pgrx extension was removed.)
+`full-ext/` project for the pgrx extension was removed.) Its pgTAP tests live in
+`supabase/tests/`, mirroring the `schemas/` folders, and run with
+`npm run supabase:test:db`.
+
+## Other docs and tools here
+
+- `docs/guides/development.md` (setup), `docs/guides/release.md` (the release),
+  `docs/guides/stress-testing.md` (`deno task stress`, the harness in
+  `scripts/stress/` that drives concurrent load against the `fsm_core`
+  functions).
+- `docs/adr/`: ADR-001 (no RLS in fsm_core), ADR-002 (Node + npm with a pinned
+  `supabase` CLI for this package).
+- `docs/reference/`: the PG→TS mapping and the v1 function lists.
+- `scripts/migration-chain.ts` reads the upgrade chain for
+  `check-fsm-core-version.ts`; `scripts/install-test-docker.ts` holds the Docker
+  helpers `compare-pgext-and-fullsqlscript.ts` uses.
 
 ## PGXN release build (`build-both-pgext-and-fullsqlscript.ts`)
 
@@ -244,21 +267,21 @@ script (with the plain-SQL install next to it); commit both. The release builds
 from these committed files.
 
 `pgxn-dist/` (gitignored) is cleared at the start and kept afterwards, for
-inspection. Nothing is uploaded: `fsm-core-release.yml` publishes the zip to
-PGXN. Because the bundle has only the newest full script, an extension can't be
-created at an older version from it. Nothing tests the upgrade path
-automatically for now.
+inspection. Last, it collects the release files, the zip `fsm_core-<v>.zip` and
+the plain-SQL install, in `full-release/full-release-<v>/` (gitignored, cleared
+first): the folder the compare step and the release read. Nothing is uploaded:
+`fsm-core-release.yml` publishes the zip to PGXN. Because the bundle has only
+the newest full script, an extension can't be created at an older version from
+it. Nothing tests the upgrade path automatically for now.
 
 `generate:fsm-types` (`scripts/generate-fsm-json-types.ts`) reads
 `fsm.machine.schema.v3.json` and writes `generated/fsm-machine-schema.types.ts`
 — `fsm-compiler-ts` imports it from there via a cross-package relative path (see
 its `CLAUDE.md`). Run it after any change to the schema's
-`asyncOperationType`/invoke shape. The npm script just delegates to the deno
-task (`deno task generate:fsm-types`); both work identically since `deno` is
-proto-pinned at the repo root and resolves here via upward file resolution.
+`asyncOperationType`/invoke shape. The npm script runs the deno task.
 
-`generated/database.types.ts` (Supabase-generated, via `supabase:gen:types` /
-`supabase:restart:with:diff:...`) lives in the same directory —
+`generated/database.types.ts` (Supabase-generated, via `supabase:gen:types` or
+the Deno flow `supabase-restart-with-diff.ts`) lives in the same directory —
 `packages/fsm-core-db-ts/src/database.types.ts` imports the `Database`/`Json`
 types from it via a relative path and re-exports them as
 `@pgfsm/db/database.types` for every other package.
