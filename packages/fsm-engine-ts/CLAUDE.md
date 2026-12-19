@@ -24,7 +24,15 @@ the same shape for every operation type. Each fsmlet supplies its own. Behaviour
 notes for the engine (internal events, discarded macrosteps, invoke input, sync
 operation errors) are in `packages/fsm-sync-worker-ts/CLAUDE.md`.
 
-Depends only on `@pgfsm/db`; never on either fsmlet package.
+**Step functions (SPEC-015 §1, #645).** `createInstanceWorker(...)` returns an
+`InstanceWorker` whose `step()` is one pass of the worker loop (checkpoint, take
+the next event, run and save its macrostep) and reports `processed`, `idle` or
+`stopped`. A step may wait inside, on the database (gated by `@pgfsm/db`'s
+transaction hook in a simulation) or on `@pgfsm/clock` timers (retry backoff),
+but never between steps: `startFSMWorker` is the production loop that calls
+`step()` and waits 1 s after `idle`. Tests: `test/instance-worker.test.ts`.
+
+Depends only on `@pgfsm/db` and `@pgfsm/clock`; never on either fsmlet package.
 
 ```bash
 deno task check   # deno check src/index.ts
