@@ -8,25 +8,34 @@ conventions and session protocol live in the root `CLAUDE.md` / `AGENTS.md`.
 Every change under `supabase/schemas/` is a new fsm_core version, shipped as an
 upgrade script in `supabase/migrations/` **and** its full scripts in
 `all-output/` and `all-output-with-prerequisite-check/`, committed together.
-Create all three with `npm run generateBothPgextAndFullsqlscript -- <bump>`; the
+Create all three with `deno task generateBothPgextAndFullsqlscript <bump>`; the
 full steps, including what the diff misses, are in
 [`docs/schema-change-propagation.md`](../../docs/schema-change-propagation.md)
 §B.
 
+This package runs on Deno only (no Node, no `package.json`; ADR-003, #827).
+Every command is a deno task; `deno task` lists them all, each with a
+description.
+
 ```bash
-npm run supabase:start              # start local Supabase
-npm run supabase:db:reset           # reset and re-run all migrations
-npm run supabase:gen:types          # regenerate TypeScript types
-npm run supabase:test:db            # pgTAP tests in supabase/tests/ (CI runs this)
+deno task supabase:start            # start local Supabase (every service)
+deno task supabase:start:db         # start Postgres only (what CI runs)
+deno task supabase:db:reset         # reset and re-run all migrations
+deno task supabase:gen:types        # regenerate TypeScript types
+deno task supabase:test:db          # pgTAP tests in supabase/tests/ (CI runs this)
+deno task supabase <args…>          # any other Supabase CLI command, pinned
 
 # a new fsm_core version (upgrade script + full scripts) — pick the bump:
-npm run generateBothPgextAndFullsqlscript -- patch   # or minor / major
+deno task generateBothPgextAndFullsqlscript patch   # or minor / major
 
-# regenerate fsm-compiler-ts's FsmMachineJson type from fsm.machine.schema.v3.json
-npm run generate:fsm-types          # (or: deno task generate:fsm-types)
+# before a PR: type-check every script, the Deno tests, check:version
+deno task verify                    # (or one at a time: check / test / check:version)
+deno task test:db                   # the Deno tests incl. DB-backed ones (../../.env's DATABASE_URL)
 
-# regenerate the Postgres ENUM types derived from fsm.machine.schema.v3.json
-npm run generate:pg-types           # (or: deno task generate:pg-types)
+# after a change to fsm.machine.schema.v3.json: both of the next two
+deno task generate:schema
+deno task generate:fsm-types        # fsm-compiler-ts's FsmMachineJson type
+deno task generate:pg-types         # the Postgres ENUM types and fsm_json_schema()
 ```
 
 `generateBothPgextAndFullsqlscript` runs two steps, which can also be run on
@@ -35,15 +44,17 @@ sets `fsm_core.version()` (in `schemas/10_ext_helper/…_fsm_core_version.sql`) 
 the new version before diffing:
 
 ```bash
-deno run --allow-all supabase-restart-with-diff.ts patch   # or minor / major
-deno run --allow-all supabase-restart-with-diff.ts patch --enable_all_supabase_service
+deno task restart-with-diff patch   # or minor / major
+deno task restart-with-diff patch --enable_all_supabase_service
 ```
 
-By default it restarts **only Postgres** (`supabase start -x …`, the same list
-CI uses): the diff, `db dump --local` and `gen types --local` need nothing else,
-and it starts faster with far less memory. `--enable_all_supabase_service` (or
-`=true`) starts every service (Studio, auth, the REST API, …).
-`generate-both-pgext-and-fullsqlscript.ts` takes the same flag and passes it on.
+By default it restarts **only Postgres** (`supabase start -x …`, the
+`NON_POSTGRES_SERVICES` list in `scripts/supabase-cli.ts` that
+`supabase:start:db` and CI use): the diff, `db dump --local` and
+`gen types --local` need nothing else, and it starts faster with far less
+memory. `--enable_all_supabase_service` (or `=true`) starts every service
+(Studio, auth, the REST API, …). `generate-both-pgext-and-fullsqlscript.ts`
+takes the same flag and passes it on.
 
 It takes the version from `supabase/migrations/` (highest + bump) and writes
 `fsm_core--<from>--<to>.sql` there, topped with `SQL_LICENSE_HEADER` and
@@ -52,8 +63,9 @@ parts (roles, grants; see Access control). The full scripts come from the second
 step, `supabase-dump-for-full-version.ts`, not the diff.
 
 `supabase-dump-for-full-version.ts [patch|minor|major] [--db-url <url>]` (or
-`--version <x.y.z>`) writes `all-output/fsm_core--<v>.sql` from two dumps of the
-local Supabase (or `--db-url`; never `--remote`): `--role-only` and
+`--version <x.y.z>`; `deno task dump:full --version <v>`) writes
+`all-output/fsm_core--<v>.sql` from two dumps of the local Supabase (or
+`--db-url`; never `--remote`): `--role-only` and
 `--schema fsm_core --keep-comments`. It keeps only `fsm_*` roles, each created
 only if missing and without `BYPASSRLS`, their memberships without `GRANTED BY`,
 and the installing login made a member of the `fsm_*` roles the dumped
@@ -69,18 +81,16 @@ SPEC-017), including 1.2.0's: it was never released before SPEC-017, so 1.2.0 is
 fsm_core's first AGPL release. The CLI's pg_dump is 15.x, so it can only dump
 Postgres 15.
 
-> Don't create a version with the older npm chain
-> `supabase:restart:with:diff:withUpgradeScript:<patch|minor|major>`: it runs a
-> bare `supabase db diff` and so skips what the Deno flow adds (the
-> `fsm_core.version()` bump, `SQL_LICENSE_HEADER`, `require_version`), and it
-> starts every Supabase service. Its upgrade script fails the "Every new
-> version's migration must" rules below.
-
-`supabase:start`, `supabase:stop`, `supabase:gen:types` and the
-`supabase:db:diff:…` scripts accept a `SUPABASE_WORKDIR` env var (default `.`)
-that they forward to the Supabase CLI's `--workdir` flag. The others
-(`supabase:db:reset`, `supabase:db:migrate`, `supabase:test:db`, …) don't: run
-them from this directory.
+**The Supabase CLI** is pinned to one exact version in `scripts/supabase-cli.ts`
+and run through Deno (`deno run npm:supabase@<version>`); every `supabase:*`
+task and script goes through it, never a bare `supabase` from `PATH`. The pin
+must be exact: the CLI version picks the local Postgres image (2.114.0:
+`supabase/postgres:15.8.1.085`, so pgmq 1.4.4) and shapes the `db diff` /
+`db dump` / `gen types` output we commit. Renovate ignores Supabase packages, so
+bump it by hand and regenerate `generated/database.types.ts`. Don't pin it
+through `deno.json` or call an unversioned `npm:supabase`: those resolve through
+`deno.lock`, which isn't committed. The `supabase:*` tasks add `--workdir`
+(`SUPABASE_WORKDIR` when set, else this directory) unless you pass one.
 
 ## Access control (`schemas/40_access_control/`, SPEC-009 §1–2)
 
@@ -130,7 +140,7 @@ notes (upgrade steps and the like), when it has some, go in
 The chain starts at the 1.2.0 baseline, `fsm_core--1.2.0.sql` (#697): the
 unreleased 1.0.0 → 2.3.1 chain squashed into a copy of
 `all-output/fsm_core--1.2.0.sql`. A local database still at 2.x has no upgrade
-path to it: `npm run supabase:db:reset`.
+path to it: `deno task supabase:db:reset`.
 
 **Every new version's migration must:**
 
@@ -182,7 +192,7 @@ stays pristine: see below.
 ```bash
 deno task sim:db:build                       # DATABASE_URL from ../../.env
 deno task sim:db:build --db-url=postgresql://…
-npm run supabase:db:reset                    # undo it
+deno task supabase:db:reset                    # undo it
 ```
 
 Turns a migrated database into one the deterministic simulator can drive, in
@@ -200,18 +210,18 @@ Don't run it on the shared local database while someone else is using it; the
 tests in `scripts/sim/` apply it inside a transaction they roll back.
 
 **On a pgmq bump** (a new Supabase image, or a new extension version), run
-`scripts/sim/build-sim-db_test.ts` with `DATABASE_URL` set: it fails if the
-bumped pgmq reads the clock in a form the rewrite doesn't handle
-(`current_timestamp`, `'now'`, …). `pgmq.read_with_poll()` loops until
-`wall_now()` passes a deadline, so on frozen virtual time it never returns;
-nothing calls it, and the simulator mustn't.
+`deno task test:db` (it includes `scripts/sim/build-sim-db_test.ts`, with
+`DATABASE_URL` from `../../.env`): it fails if the bumped pgmq reads the clock
+in a form the rewrite doesn't handle (`current_timestamp`, `'now'`, …).
+`pgmq.read_with_poll()` loops until `wall_now()` passes a deadline, so on frozen
+virtual time it never returns; nothing calls it, and the simulator mustn't.
 
 ## The local Supabase project
 
 `supabase/` backs the API and everything else in this repo. (The second,
 `full-ext/` project for the pgrx extension was removed.) Its pgTAP tests live in
 `supabase/tests/`, mirroring the `schemas/` folders, and run with
-`npm run supabase:test:db`.
+`deno task supabase:test:db`.
 
 ## Other docs and tools here
 
@@ -220,18 +230,23 @@ nothing calls it, and the simulator mustn't.
   `scripts/stress/` that drives concurrent load against the `fsm_core`
   functions).
 - `docs/adr/`: ADR-001 (no RLS in fsm_core), ADR-002 (Node + npm with a pinned
-  `supabase` CLI for this package).
+  `supabase` CLI; superseded), ADR-003 (Deno only, the CLI pinned in
+  `scripts/supabase-cli.ts`).
 - `docs/reference/`: the PG→TS mapping and the v1 function lists.
 - `scripts/migration-chain.ts` reads the upgrade chain for
   `check-fsm-core-version.ts`; `scripts/install-test-docker.ts` holds the Docker
   helpers `compare-pgext-and-fullsqlscript.ts` uses.
+- `scripts/supabase-cli.ts` runs the pinned Supabase CLI (the `supabase:*` tasks
+  and the scripts use it); `scripts/package-meta.ts` holds the package name,
+  description and author the release scripts and PGXN templates need (the
+  licence is `deno.json`'s).
 
 ## PGXN release build (`build-both-pgext-and-fullsqlscript.ts`)
 
 ```bash
-npm run generateBothPgextAndFullsqlscript -- patch   # 1. create the version (or minor / major)
-npm run buildBothPgextAndFullsqlscript -- --version 1.2.1   # 2. build it
-deno run --allow-all compare-pgext-and-fullsqlscript.ts 1.2.1 [--pg 16] [--keep]   # 3. compare
+deno task generateBothPgextAndFullsqlscript patch         # 1. create the version (or minor / major)
+deno task buildBothPgextAndFullsqlscript --version 1.2.1  # 2. build it
+deno task compare:pgext 1.2.1 [--pg 16] [--keep]          # 3. compare
 ```
 
 **Comparing** (`compare-pgext-and-fullsqlscript.ts <v>`) checks the two forms in
@@ -278,7 +293,7 @@ it. Nothing tests the upgrade path automatically for now.
 `fsm.machine.schema.v3.json` and writes `generated/fsm-machine-schema.types.ts`
 — `fsm-compiler-ts` imports it from there via a cross-package relative path (see
 its `CLAUDE.md`). Run it after any change to the schema's
-`asyncOperationType`/invoke shape. The npm script runs the deno task.
+`asyncOperationType`/invoke shape.
 
 `generated/database.types.ts` (Supabase-generated, via `supabase:gen:types` or
 the Deno flow `supabase-restart-with-diff.ts`) lives in the same directory —

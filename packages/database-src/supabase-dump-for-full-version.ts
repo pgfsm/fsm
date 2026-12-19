@@ -1,12 +1,13 @@
 #!/usr/bin/env -S deno run --allow-all
 import { config as loadDotenv } from "dotenv";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "@std/cli/parse-args";
 import semver, { type ReleaseType } from "semver";
 // @ts-types="@types/pg"
 import pg from "pg";
 import { getExistingHighestPkgVersion } from "./get-existing-highest-pkg-version.ts";
+import { PKG_NAME } from "./scripts/package-meta.ts";
+import { SUPABASE_CMD, supabaseArgs } from "./scripts/supabase-cli.ts";
 import {
   SQL_LICENSE_HEADER,
   withPrerequisites,
@@ -55,12 +56,6 @@ import {
 // other than fsm_* and PUBLIC (e.g. Supabase's postgres or anon).
 
 const SCRIPT_DIR = import.meta.dirname!;
-// The project-pinned CLI, as in supabase-restart-with-diff.ts (Deno.Command
-// doesn't get npm's node_modules/.bin on PATH).
-const PINNED_SUPABASE_BIN = join(SCRIPT_DIR, "node_modules/.bin/supabase");
-const SUPABASE_BIN = existsSync(PINNED_SUPABASE_BIN)
-  ? PINNED_SUPABASE_BIN
-  : "supabase";
 const MIGRATIONS_DIR = join(SCRIPT_DIR, "supabase", "migrations");
 const OUTPUT_DIR = join(SCRIPT_DIR, "all-output");
 const PREREQUISITE_OUTPUT_DIR = join(
@@ -236,7 +231,7 @@ async function databaseInfo(
     throw new Error(
       `Can't connect to ${url.replace(/:[^:@/]+@/, ":***@")}: ${
         (err as Error).message
-      }. Start the local Supabase (npm run supabase:start:env) or pass --db-url.`,
+      }. Start the local Supabase (deno task supabase:start:env) or pass --db-url.`,
     );
   }
   try {
@@ -262,10 +257,7 @@ async function databaseInfo(
 export async function dumpFullVersion(
   opts: { bump: ReleaseType; version?: string; dbUrl?: string },
 ): Promise<{ fullScript: string; withPreCheck: string }> {
-  const pkg = JSON.parse(
-    await Deno.readTextFile(join(SCRIPT_DIR, "package.json")),
-  );
-  const pkgName: string = pkg.name;
+  const pkgName = PKG_NAME;
   const version = opts.version ?? newVersion(pkgName, opts.bump);
 
   const { version: found, ownerRoles } = await databaseInfo(
@@ -282,34 +274,40 @@ export async function dumpFullVersion(
   const tmpRoles = await Deno.makeTempFile({ suffix: ".sql" });
   try {
     // 1st dump: the fsm_core schema.
-    await run(SUPABASE_BIN, [
-      "db",
-      "dump",
-      ...target,
-      "--workdir",
-      SCRIPT_DIR,
-      "--schema",
-      "fsm_core",
-      // Without it the CLI strips every comment line, including the ones
-      // inside function bodies, so the definitions would differ from the
-      // migrations'.
-      "--keep-comments",
-      "--file",
-      tmp,
-    ]);
+    await run(
+      SUPABASE_CMD,
+      supabaseArgs([
+        "db",
+        "dump",
+        ...target,
+        "--workdir",
+        SCRIPT_DIR,
+        "--schema",
+        "fsm_core",
+        // Without it the CLI strips every comment line, including the ones
+        // inside function bodies, so the definitions would differ from the
+        // migrations'.
+        "--keep-comments",
+        "--file",
+        tmp,
+      ]),
+    );
     const dump = await Deno.readTextFile(tmp);
     // 2nd dump: the roles, from the same database (never --remote). They
     // still go first in the file: the schema's grants need them.
-    await run(SUPABASE_BIN, [
-      "db",
-      "dump",
-      ...target,
-      "--workdir",
-      SCRIPT_DIR,
-      "--role-only",
-      "--file",
-      tmpRoles,
-    ]);
+    await run(
+      SUPABASE_CMD,
+      supabaseArgs([
+        "db",
+        "dump",
+        ...target,
+        "--workdir",
+        SCRIPT_DIR,
+        "--role-only",
+        "--file",
+        tmpRoles,
+      ]),
+    );
     const roles = fsmRolesSql(await Deno.readTextFile(tmpRoles), ownerRoles);
     await Deno.mkdir(OUTPUT_DIR, { recursive: true });
     const out = join(OUTPUT_DIR, `${pkgName}--${version}.sql`);

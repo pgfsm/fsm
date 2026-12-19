@@ -10,12 +10,11 @@ package's own `CLAUDE.md` for the exact commands.
 
 ## A. Editing `fsm.machine.schema.v3.json`
 
-1. **Regenerate both generated-type outputs**, from `packages/database-src/` (or
-   the equivalent `deno task` from `packages/fsm-compiler-ts/` — both resolve to
-   the same script, see that package's `CLAUDE.md`):
-   - `npm run generate:fsm-types` — rewrites
+1. **Regenerate both generated-type outputs**, from `packages/database-src/`:
+   `deno task generate:schema` runs both of these:
+   - `deno task generate:fsm-types` — rewrites
      `packages/database-src/generated/fsm-machine-schema.types.ts`
-   - `npm run generate:pg-types` — rewrites
+   - `deno task generate:pg-types` — rewrites
      `packages/database-src/supabase/schemas/10_ext_helper/fsm_core_enums.generated.sql`
      and `.../fsm_core_json_schema.generated.sql` (the latter is
      `fsm_core.fsm_json_schema()`, returning the whole schema as JSON)
@@ -50,7 +49,7 @@ package's own `CLAUDE.md` for the exact commands.
    all of it:
 
    ```bash
-   npm run generateBothPgextAndFullsqlscript -- <patch|minor|major>
+   deno task generateBothPgextAndFullsqlscript <patch|minor|major>
    ```
 
    It runs `supabase-restart-with-diff.ts <bump>` (restarts the local Supabase,
@@ -62,11 +61,10 @@ package's own `CLAUDE.md` for the exact commands.
    can still use is `minor`; a removed or incompatible one is `major`.
 
    **Already ran only the diff?** If you ran
-   `npm run supabase:restart:with:diff:withUpgradeScript:<bump>` (or
-   `supabase-restart-with-diff.ts`) on its own, don't run the combined script
-   afterwards: it would create _another_ version. Dump the full scripts for the
-   version you just created instead:
-   `deno run --allow-all supabase-dump-for-full-version.ts --version <to>`.
+   `deno task restart-with-diff <bump>` (`supabase-restart-with-diff.ts`) on its
+   own, don't run the combined script afterwards: it would create _another_
+   version. Dump the full scripts for the version you just created instead:
+   `deno task dump:full --version <to>`.
 
    **The diff doesn't capture everything.** Add by hand to the upgrade script
    (see `packages/database-src/CLAUDE.md`'s Access control section): role
@@ -75,15 +73,15 @@ package's own `CLAUDE.md` for the exact commands.
    by `PUBLIC` until that loop runs. Then edit the matching lists in
    `schemas/40_access_control/20261005120100_fsm_core_access_control.sql`; an
    overloaded function needs its full signature there. If you edited the upgrade
-   script, run `npm run supabase:db:reset` and dump the full scripts again so
+   script, run `deno task supabase:db:reset` and dump the full scripts again so
    they match.
 
-   **Before the PR:** `npx supabase test db` (pgTAP), `deno task check:version`,
-   and optionally the release check that the plain-SQL install and
-   `CREATE EXTENSION` agree:
-   `npm run buildBothPgextAndFullsqlscript -- --version <to>`, then
-   `deno run --allow-all compare-pgext-and-fullsqlscript.ts <to>` (Docker; the
-   build output in `pgxn-dist/` and `full-release/` is gitignored).
+   **Before the PR:** `deno task supabase:test:db` (pgTAP), `deno task verify`
+   (type-check, the package's Deno tests, `check:version`), and optionally the
+   release check that the plain-SQL install and `CREATE EXTENSION` agree:
+   `deno task buildBothPgextAndFullsqlscript --version <to>`, then
+   `deno task compare:pgext <to>` (Docker; the build output in `pgxn-dist/` and
+   `full-release/` is gitignored).
 
    **Shared-service caveat**: only one worktree can run local Supabase at a time
    — coordinate before running this (see `AGENTS.md`'s worktree note). The

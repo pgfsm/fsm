@@ -1,7 +1,7 @@
 // Generates a new fsm_core version's SQL (SPEC-016): the upgrade script and
 // the full scripts that build-both-pgext-and-fullsqlscript.ts then packages.
 //
-//   npm run generateBothPgextAndFullsqlscript -- patch|minor|major [--enable_all_supabase_service[=true|false]]
+//   deno task generateBothPgextAndFullsqlscript patch|minor|major [--enable_all_supabase_service[=true|false]]
 //
 // --enable_all_supabase_service (default false) is passed to the restart
 // script: false starts only Postgres, which is all the diff and the dump need;
@@ -9,7 +9,7 @@
 //
 // Then review the new upgrade script (its require_version() line, roles,
 // grants) and package with
-//   npm run buildBothPgextAndFullsqlscript -- --version <the new version>
+//   deno task buildBothPgextAndFullsqlscript --version <the new version>
 // In order:
 //
 // 1. the new version: the highest in supabase/migrations/ plus the bump
@@ -25,11 +25,11 @@
 // The version is passed to the dump rather than the bump: after step 2 the
 // highest migration is already 2.3.2, so the same bump there would give 2.3.3.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { getExistingHighestPkgVersion } from "./get-existing-highest-pkg-version.ts";
+import { PKG_NAME } from "./scripts/package-meta.ts";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(SCRIPT_DIR, "supabase", "migrations");
@@ -55,9 +55,7 @@ export function generateNewVersion(
   bump: Bump,
   enableAllServices = false,
 ): string {
-  const pkgName: string = JSON.parse(
-    readFileSync(join(SCRIPT_DIR, "package.json"), "utf8"),
-  ).name;
+  const pkgName = PKG_NAME;
   const highest = () => getExistingHighestPkgVersion(pkgName, MIGRATIONS_DIR);
 
   // 1. The new version.
@@ -81,10 +79,10 @@ export function generateNewVersion(
   return version;
 }
 
-// CLI entrypoint: tsx generate-both-pgext-and-fullsqlscript.ts <bump> [--enable_all_supabase_service[=true|false]]
+// CLI entrypoint: deno run --allow-all generate-both-pgext-and-fullsqlscript.ts <bump> [--enable_all_supabase_service[=true|false]]
 if (resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const usage =
-    "Usage: tsx generate-both-pgext-and-fullsqlscript.ts patch|minor|major [--enable_all_supabase_service[=true|false]]";
+    "Usage: deno run --allow-all generate-both-pgext-and-fullsqlscript.ts patch|minor|major [--enable_all_supabase_service[=true|false]]";
   let enableAllServices = false;
   const positionals: string[] = [];
   for (const arg of process.argv.slice(2)) {
@@ -109,7 +107,7 @@ if (resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   try {
     const version = generateNewVersion(bump as Bump, enableAllServices);
     console.log(
-      `\nGenerated ${version}. Package it with: npm run buildBothPgextAndFullsqlscript -- --version ${version}`,
+      `\nGenerated ${version}. Package it with: deno task buildBothPgextAndFullsqlscript --version ${version}`,
     );
   } catch (err) {
     console.error(`Error: ${(err as Error).message}`);

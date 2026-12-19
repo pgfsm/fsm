@@ -1,22 +1,27 @@
 #!/usr/bin/env -S deno run --allow-all
 import { config as loadDotenv } from "dotenv";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import semver, { type ReleaseType } from "semver";
 import { getExistingHighestPkgVersion } from "./get-existing-highest-pkg-version.ts";
+import { PKG_NAME } from "./scripts/package-meta.ts";
 import { SQL_LICENSE_HEADER } from "./scripts/prerequisites-sql.ts";
+import {
+  NON_POSTGRES_SERVICES,
+  SUPABASE_CLI,
+  SUPABASE_CMD,
+  supabaseArgs,
+} from "./scripts/supabase-cli.ts";
 
-// Creates the upgrade script for the next fsm_core version, the Deno
-// equivalent of the npm script chain
-//   supabase:restart:with:diff:withUpgradeScript:<patch|minor|major>
-// plus one step the npm chain doesn't do (setSchemaVersion).
+// Creates the upgrade script for the next fsm_core version. The first step of
+// `deno task generateBothPgextAndFullsqlscript <bump>`, which then dumps the
+// full scripts.
 //
 // Invoke directly from a terminal, from any cwd:
 //   ./supabase-restart-with-diff.ts [incrementType]
 // or:
 //   deno run --allow-all supabase-restart-with-diff.ts [incrementType]
 // or:
-//   deno task restart-with-diff-temp -- [incrementType]
+//   deno task restart-with-diff [incrementType]
 //
 // incrementType is a semver release type (patch|minor|major|...), same as
 // `get-next-pkg-version.ts`'s CLI arg — defaults to "patch" if omitted.
@@ -40,17 +45,8 @@ import { SQL_LICENSE_HEADER } from "./scripts/prerequisites-sql.ts";
 // supabase-dump-for-full-version.ts, not from a diff.
 
 const SCRIPT_DIR = import.meta.dirname!;
-// `npm run` prepends node_modules/.bin to PATH, so a bare `supabase` in an
-// npm script resolves to the project-pinned CLI version. Deno.Command has no
-// such PATH mangling, so a bare "supabase" here would instead pick up
-// whatever's on the user's global PATH — silently running a different,
-// possibly incompatible CLI version, or fail when there's none. Resolve the
-// pinned binary explicitly (`npm install` puts it there), falling back to a
-// `supabase` on PATH.
-const PINNED_SUPABASE_BIN = join(SCRIPT_DIR, "node_modules/.bin/supabase");
-const SUPABASE_BIN = existsSync(PINNED_SUPABASE_BIN)
-  ? PINNED_SUPABASE_BIN
-  : "supabase";
+// The Supabase CLI is the pinned one (scripts/supabase-cli.ts), never a bare
+// `supabase` from PATH, which could be any version (ADR-002, ADR-003).
 
 const DOCKER_VOLUME_LABEL = "label=com.supabase.cli.project=database-src";
 const TYPES_OUTPUT = "database.types.ts";
@@ -103,13 +99,13 @@ async function runCapture(cmd: string, args: string[]): Promise<string> {
 /** Fails with install instructions when the Supabase CLI can't run. */
 async function checkSupabaseCli(): Promise<void> {
   try {
-    const version = await runCapture(SUPABASE_BIN, ["--version"]);
-    console.log(`Supabase CLI ${version} (${SUPABASE_BIN})`);
+    const version = await runCapture(SUPABASE_CMD, supabaseArgs(["--version"]));
+    console.log(`Supabase CLI ${version} (${SUPABASE_CLI})`);
   } catch (err) {
     throw new Error(
-      `Can't run the Supabase CLI (${SUPABASE_BIN}): ${
+      `Can't run the Supabase CLI (${SUPABASE_CLI}): ${
         (err as Error).message
-      }. Run \`npm install\` in packages/database-src (it pins the CLI in node_modules/.bin), or install supabase on PATH.`,
+      }. Deno fetches it from npm on first use: check the network or the npm registry settings.`,
     );
   }
 }
@@ -155,9 +151,9 @@ $$;
   console.log(`fsm_core.version() set to ${version} in ${VERSION_SCHEMA_FILE}`);
 }
 
-// npm run supabase:stop
+// deno task supabase:stop
 async function stopSupabase(): Promise<void> {
-  await run(SUPABASE_BIN, ["stop", "--workdir", SCRIPT_DIR]);
+  await run(SUPABASE_CMD, supabaseArgs(["stop", "--workdir", SCRIPT_DIR]));
 }
 
 /**
@@ -216,7 +212,7 @@ ${out}`;
   return out;
 }
 
-// npm run supabase:docker:volume:clean
+// Removes the local project's Docker volume, so the restart starts empty.
 async function cleanDockerVolume(): Promise<void> {
   const volumes = await runCapture("docker", [
     "volume",
@@ -232,7 +228,6 @@ async function cleanDockerVolume(): Promise<void> {
   }
 }
 
-// npm run supabase:db:diff:schemafolder:sql:withUpgradeScript:<patch|minor|major>
 // The upgrade script fsm_core--<from>--<to>, or fsm_core--1.0.0 for the very
 // first migration.
 async function diffSchema(
@@ -242,49 +237,35 @@ async function diffSchema(
   const name = v.from === null
     ? `${pkgName}--${v.to}`
     : `${pkgName}--${v.from}--${v.to}`;
-  await run(SUPABASE_BIN, [
-    "db",
-    "diff",
-    "-f",
-    name,
-    "--workdir",
-    SCRIPT_DIR,
-    "--debug",
-  ]);
+  await run(
+    SUPABASE_CMD,
+    supabaseArgs([
+      "db",
+      "diff",
+      "-f",
+      name,
+      "--workdir",
+      SCRIPT_DIR,
+      "--debug",
+    ]),
+  );
 }
 
-/**
- * Every Supabase service but Postgres (what CI runs with, too): the diff,
- * the dump (`db dump --local`) and `gen types --local` need only Postgres.
- */
-export const NON_POSTGRES_SERVICES = [
-  "gotrue",
-  "realtime",
-  "storage-api",
-  "imgproxy",
-  "kong",
-  "mailpit",
-  "postgrest",
-  "postgres-meta",
-  "studio",
-  "edge-runtime",
-  "logflare",
-  "vector",
-  "supavisor",
-];
-
-// npm run supabase:start:env
+// deno task supabase:start:env, with the .env loaded above.
 // With enableAllServices false (the default) only Postgres starts: faster,
 // and far less memory. true starts every service (Studio, auth, the REST
-// API, …), as `npm run supabase:start:env` does.
+// API, …), as `deno task supabase:start:env` does.
 async function startSupabaseWithEnv(enableAllServices: boolean): Promise<void> {
-  await run(SUPABASE_BIN, [
-    "start",
-    "--workdir",
-    SCRIPT_DIR,
-    ...(enableAllServices ? [] : ["-x", NON_POSTGRES_SERVICES.join(",")]),
-    "--debug",
-  ]);
+  await run(
+    SUPABASE_CMD,
+    supabaseArgs([
+      "start",
+      "--workdir",
+      SCRIPT_DIR,
+      ...(enableAllServices ? [] : ["-x", NON_POSTGRES_SERVICES.join(",")]),
+      "--debug",
+    ]),
+  );
 }
 
 /**
@@ -313,18 +294,21 @@ export function parseEnableAllServices(
   return { enableAllServices, rest };
 }
 
-// npm run supabase:gen:types
+// deno task supabase:gen:types
 async function genTypes(): Promise<void> {
-  const types = await runCapture(SUPABASE_BIN, [
-    "gen",
-    "types",
-    "typescript",
-    "--local",
-    "--workdir",
-    SCRIPT_DIR,
-    "--schema",
-    "public,fsm_core,pgmq",
-  ]);
+  const types = await runCapture(
+    SUPABASE_CMD,
+    supabaseArgs([
+      "gen",
+      "types",
+      "typescript",
+      "--local",
+      "--workdir",
+      SCRIPT_DIR,
+      "--schema",
+      "public,fsm_core,pgmq",
+    ]),
+  );
   await Deno.mkdir(join(SCRIPT_DIR, "generated"), { recursive: true });
   await Deno.writeTextFile(
     join(SCRIPT_DIR, "generated", TYPES_OUTPUT),
@@ -332,24 +316,20 @@ async function genTypes(): Promise<void> {
   );
 }
 
-// npm run supabase:restart:with:diff:withUpgradeScript:<patch|minor|major>
 async function restartWithDiffWithUpgradeScript(
   incrementType: ReleaseType,
   enableAllServices = false,
 ): Promise<void> {
-  const pkg = JSON.parse(
-    await Deno.readTextFile(join(SCRIPT_DIR, "package.json")),
-  );
   // Before changing any file: a missing CLI must not leave the version
   // schema file bumped with no migration to match.
   await checkSupabaseCli();
-  const v = nextVersion(pkg.name, incrementType);
+  const v = nextVersion(PKG_NAME, incrementType);
   console.log(`Next fsm_core version: ${v.from ?? "(none)"} → ${v.to}`);
   await setSchemaVersion(v.to);
   await stopSupabase();
   await cleanDockerVolume();
-  await diffSchema(pkg.name, v);
-  await addRequireVersion(pkg.name, v);
+  await diffSchema(PKG_NAME, v);
+  await addRequireVersion(PKG_NAME, v);
   await startSupabaseWithEnv(enableAllServices);
   await genTypes();
 }

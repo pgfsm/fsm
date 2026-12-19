@@ -28,9 +28,9 @@ automatically.
 
 Key runtimes:
 
-- **Deno 2.9.7** — API server and compiler
-- **Node 26.13.1** — Supabase CLI tooling (`packages/database-src`), npm
-  publishing, and `packages/fsm-proto-codegen`
+- **Deno 2.9.7** — API server, compiler, and `packages/database-src` (including
+  the pinned Supabase CLI, which runs through Deno)
+- **Node 26.13.1** — npm publishing and `packages/fsm-proto-codegen`
 - **npm 11.21.3** — pinned separately from Node's bundled npm: CI stages npm
   releases through trusted publishing, which needs >= 11.21.0 (#719)
 - **Rust 1.99.1** — `packages/database-src-extension` only
@@ -83,7 +83,7 @@ deno task start
 
 # Local database
 cd packages/database-src
-npm run supabase:start
+deno task supabase:start
 
 # Load the example FSMs (creditCheck, carVitals, taskMachineConfig) into the
 # local DB — required before running apps/fsm-core-example's DB-backed tests

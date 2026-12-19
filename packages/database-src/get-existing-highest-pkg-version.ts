@@ -50,11 +50,13 @@ export function getExistingHighestPkgVersion(
   return versions[0].join(".");
 }
 
-// CLI entrypoint: tsx get-existing-highest-pkg-version.ts <pkgName>
+// CLI entrypoint: deno run --allow-read get-existing-highest-pkg-version.ts <pkgName>
 if (resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const pkgName = process.argv[2];
   if (!pkgName) {
-    console.error("Usage: tsx get-existing-highest-pkg-version.ts <pkgName>");
+    console.error(
+      "Usage: deno run --allow-read get-existing-highest-pkg-version.ts <pkgName>",
+    );
     process.exit(1);
   }
   const result = getExistingHighestPkgVersion(pkgName);

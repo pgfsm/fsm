@@ -7,7 +7,7 @@
 #                      which needs the committed, generated
 #                        all-output/fsm_core--<v>.sql
 #                        all-output-with-prerequisite-check/fsm_core--<v>.sql
-#                      (npm run generateBothPgextAndFullsqlscript, locally) and
+#                      (deno task generateBothPgextAndFullsqlscript, locally) and
 #                      writes full-release/full-release-<v>/;
 #   3. compare         compare-pgext-and-fullsqlscript.ts <v> on PostgreSQL
 #                      15, 16, 17 and 18: the extension and the full script
@@ -95,12 +95,8 @@ jobs:
         with:
           auto-install: true
 
-      # build-both-pgext-and-fullsqlscript.ts runs under tsx.
-      - name: npm install
-        run: npm install
-
       - name: build-both-pgext-and-fullsqlscript.ts
-        run: npm run -s buildBothPgextAndFullsqlscript -- --version "${{ needs.preflight.outputs.version }}"
+        run: deno task buildBothPgextAndFullsqlscript --version "${{ needs.preflight.outputs.version }}"
 
       # The release folder, for the later jobs (its path stays relative to
       # DB_DIR).
@@ -141,7 +137,7 @@ jobs:
           path: ${{ env.DB_DIR }}/full-release/full-release-${{ needs.preflight.outputs.version }}
 
       - name: compare-pgext-and-fullsqlscript.ts
-        run: deno run --allow-all compare-pgext-and-fullsqlscript.ts "${{ needs.preflight.outputs.version }}" --pg ${{ matrix.pg }}
+        run: deno task compare:pgext "${{ needs.preflight.outputs.version }}" --pg ${{ matrix.pg }}
 
   pgxn:
     name: 4. PGXN upload
