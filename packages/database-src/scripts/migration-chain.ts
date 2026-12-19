@@ -1,6 +1,7 @@
 // fsm_core's migration chain in supabase/migrations/ (SPEC-016): the base
-// install fsm_core--1.0.0 and the upgrade scripts fsm_core--<from>--<to>, in
-// order and without gaps. Used by scripts/check-fsm-core-version.ts.
+// install (the 1.2.0 baseline, fsm_core--1.2.0, #697) and the upgrade scripts
+// fsm_core--<from>--<to>, in order and without gaps. Used by
+// scripts/check-fsm-core-version.ts.
 
 const root = new URL("../", import.meta.url);
 const migrationsDir = new URL("supabase/migrations/", root);

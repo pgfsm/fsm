@@ -17,17 +17,16 @@ fills.
 Local Supabase must be running first:
 
 ```bash
-npm run supabase:start:env
+deno task supabase:start:env
 ```
 
 Then, from `packages/database-src/`:
 
 ```bash
-npm run stress -- --scenario=creation --count=200 --concurrency=20
+deno task stress --scenario=creation --count=200 --concurrency=20
 ```
 
-(`npm run stress` forwards everything after `--` to `deno task stress`, which
-runs `scripts/stress/run.ts`.)
+(`deno task stress` runs `scripts/stress/run.ts` with the flags that follow.)
 
 ### Flags
 
@@ -86,8 +85,8 @@ contention in the claim functions above.
   = true)` creates a
   new pgmq queue (a new table) per instance. A `creation` run with
   `--create-pgmq-queue=true` at meaningful scale will leave that many queue
-  tables behind. Run `npm run supabase:db:reset` between heavy runs to get back
-  to a clean baseline — the harness does not attempt automatic teardown.
+  tables behind. Run `deno task supabase:db:reset` between heavy runs to get
+  back to a clean baseline — the harness does not attempt automatic teardown.
 - **Local, not production.** Numbers from local Docker Supabase reflect your
   laptop's container resource limits (CPU/memory/disk), not a managed or
   production Postgres instance. Treat results as relative (where does throughput

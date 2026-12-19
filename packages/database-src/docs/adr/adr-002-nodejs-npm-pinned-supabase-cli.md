@@ -1,6 +1,9 @@
 # ADR-002: Node.js + npm, with a Pinned `supabase` CLI Version, for `database-src`
 
-**Status:** Accepted **Date:** 2026-07-16
+**Status:** Superseded by [ADR-003](adr-003-deno-only-pinned-supabase-cli.md)
+(2026-12-19, #827): the package now runs on Deno only and pins the CLI in
+`scripts/supabase-cli.ts`. Kept as the record of why the CLI must be pinned;
+rule 3 below still holds. **Date:** 2026-07-16
 
 ---
 

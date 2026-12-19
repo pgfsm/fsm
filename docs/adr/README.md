@@ -13,10 +13,11 @@ the monorepo.
 
 ## packages/database-src
 
-| ADR                                                                                       | Title                                               | Status   |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------- | -------- |
-| [ADR-001](../../packages/database-src/docs/adr/adr-001-rls-policy.md)                     | Do Not Use PostgreSQL Row Security Policies (RLS)   | Accepted |
-| [ADR-002](../../packages/database-src/docs/adr/adr-002-nodejs-npm-pinned-supabase-cli.md) | Node.js + npm, with a Pinned `supabase` CLI Version | Accepted |
+| ADR                                                                                       | Title                                                                | Status                |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------- |
+| [ADR-001](../../packages/database-src/docs/adr/adr-001-rls-policy.md)                     | Do Not Use PostgreSQL Row Security Policies (RLS)                    | Accepted              |
+| [ADR-002](../../packages/database-src/docs/adr/adr-002-nodejs-npm-pinned-supabase-cli.md) | Node.js + npm, with a Pinned `supabase` CLI Version                  | Superseded by ADR-003 |
+| [ADR-003](../../packages/database-src/docs/adr/adr-003-deno-only-pinned-supabase-cli.md)  | Deno Only, with the Supabase CLI Pinned in `scripts/supabase-cli.ts` | Accepted              |
 
 ## packages/database-src-extension
 

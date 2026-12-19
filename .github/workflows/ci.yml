@@ -487,20 +487,17 @@ jobs:
         with:
           auto-install: true
 
-      - name: npm install
-        run: npm install
-
       # Postgres only (#612): every test here talks to it directly on 54322
       # (pgTAP, db reset, DATABASE_URL; the API and pgfsmctl tests run with
       # DB_TYPE=postgres, so no Supabase client). -x skips pulling and starting
       # the rest of the stack (auth, storage, realtime, kong, PostgREST, studio,
-      # …). Local `npm run supabase:start` still starts everything.
+      # …). Local `deno task supabase:start` still starts everything.
       - name: Start local Supabase (Postgres only)
-        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
-        run: npm run supabase:db:reset
+        run: deno task supabase:db:reset
 
       # The pg_cron job needs no separate step: the 1.2.0 baseline migration registers
       # it (SPEC-016, #688), so the pg_cron pgTAP test checks what db reset,
@@ -508,7 +505,7 @@ jobs:
 
       # Runs the pgTAP suite in supabase/tests/ (see docs/guides/development.md).
       - name: Run pgTAP tests
-        run: npm run supabase:test:db
+        run: deno task supabase:test:db
 
       # The DB-backed Deno suites skip themselves without DATABASE_URL, so the
       # Deno job above never runs them. Here the local Supabase is up, and its
@@ -561,16 +558,13 @@ jobs:
         with:
           auto-install: true
 
-      - name: npm install
-        run: npm install
-
       # Postgres only, as in the database job (#612).
       - name: Start local Supabase (Postgres only)
-        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
-        run: npm run supabase:db:reset
+        run: deno task supabase:db:reset
 
       # The test loads spec011Parent/spec011Child itself and runs its own
       # scheduler, so neither `pgfsmctl fsm load` nor the pg_cron job is needed.
@@ -685,15 +679,11 @@ jobs:
         with:
           auto-install: true
 
-      - name: npm install
-        working-directory: packages/database-src
-        run: npm install
-
       # Postgres only, as in the database job (#612); `start` applies every
       # migration.
       - name: Start local Supabase (Postgres only)
         working-directory: packages/database-src
-        run: npm run supabase:start -- -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # The plain-SQL install of the newest version, as a release builds it.
       - name: Dump fsm_core's install SQL
@@ -701,14 +691,14 @@ jobs:
         working-directory: packages/database-src
         run: |
           set -euo pipefail
-          version=$(npx tsx get-existing-highest-pkg-version.ts fsm_core)
+          version=$(deno run --allow-read get-existing-highest-pkg-version.ts fsm_core)
           deno run --allow-all supabase-dump-for-full-version.ts --version "$version"
           echo "file=$PWD/all-output-with-prerequisite-check/fsm_core--$version.sql" >>"$GITHUB_OUTPUT"
 
       # Frees port 54322 for the compose stack's database.
       - name: Stop local Supabase
         working-directory: packages/database-src
-        run: npm run supabase:stop
+        run: deno task supabase:stop
 
       - name: pgfsm create + docker compose up + key, load, create
         run: deno run --allow-all packages/fsm-cli-ts/scripts/compose-e2e.ts --install-sql "${{ steps.sql.outputs.file }}"

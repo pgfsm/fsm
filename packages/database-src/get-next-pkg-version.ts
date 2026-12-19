@@ -1,16 +1,13 @@
-import { createRequire } from "node:module";
 import type { ReleaseType } from "semver";
 import { getNextPkgVersionFilename } from "./get-next-pkg-version-util.ts";
-
-const require = createRequire(import.meta.url);
-const pkg = require("./package.json");
+import { PKG_NAME } from "./scripts/package-meta.ts";
 
 const incrementType = (process.argv[2] ?? "patch") as ReleaseType;
 const migrationsDir = process.argv[3];
 
 try {
   const filename = getNextPkgVersionFilename(
-    pkg.name,
+    PKG_NAME,
     incrementType,
     migrationsDir,
   );

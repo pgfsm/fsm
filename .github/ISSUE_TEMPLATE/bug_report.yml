@@ -99,7 +99,7 @@ body:
       label: Steps to reproduce
       description: Minimal, ordered steps. If the bug involves a specific FSM definition, include the relevant `fsm.json` excerpt below.
       placeholder: |
-        1. Start local Supabase: `npm run supabase:start`
+        1. Start local Supabase: `deno task supabase:start`
         2. Start the API server: `deno task start` (in packages/fsm-api-ts)
         3. Create an FSM instance: `curl -X POST ...`
         4. Send event `...`
@@ -133,9 +133,9 @@ body:
       placeholder: |
         - OS: macOS 15.3 / Ubuntu 24.04
         - Deno: 2.8.1 (`deno --version`)
-        - Node: 22.16.0 (`node --version`, only for packages/database-src)
+        - Node: 26.13.1 (`node --version`, only for packages/fsm-proto-codegen)
         - Rust: 1.95.0 (`rustc --version`, only for the pgrx extension)
-        - PostgreSQL / Supabase CLI version:
+        - PostgreSQL / Supabase CLI version: (`deno task supabase --version` in packages/database-src)
         - Commit SHA: (`git rev-parse --short HEAD`)
       value: |
         - OS:

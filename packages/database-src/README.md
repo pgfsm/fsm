@@ -84,10 +84,10 @@ ALTER EXTENSION fsm_core UPDATE;   -- later, to upgrade
 ### Building and testing the install
 
 ```bash
-npm run generateBothPgextAndFullsqlscript -- patch       # new version: upgrade + full scripts
-npm run buildBothPgextAndFullsqlscript -- --version <v>  # full-release/full-release-<v>/
-deno task check:version             # fsm_core.version() matches the migrations
-deno task compare:pgext <v> --pg 16    # Docker: plain-SQL install = CREATE EXTENSION
+deno task generateBothPgextAndFullsqlscript patch      # new version: upgrade + full scripts
+deno task buildBothPgextAndFullsqlscript --version <v> # full-release/full-release-<v>/
+deno task check:version                                # fsm_core.version() matches the migrations
+deno task compare:pgext <v> --pg 16                    # Docker: plain-SQL install = CREATE EXTENSION
 ```
 
 ## Reference

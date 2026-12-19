@@ -2,13 +2,13 @@
 // files already exist. A pure build step: it never creates a version, touches
 // Supabase or writes migrations.
 //
-//   npm run buildBothPgextAndFullsqlscript -- --version 2.3.2
+//   deno task buildBothPgextAndFullsqlscript --version 2.3.2
 //
 // To create a new version first, generate it, review the new upgrade script,
 // then build:
 //
-//   npm run generateBothPgextAndFullsqlscript -- patch   # prints the version
-//   npm run buildBothPgextAndFullsqlscript -- --version <that version>
+//   deno task generateBothPgextAndFullsqlscript patch   # prints the version
+//   deno task buildBothPgextAndFullsqlscript --version <that version>
 //
 // CI's install test and the release call it the same way. It:
 //
@@ -42,10 +42,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import semver from "semver";
+import {
+  PKG_AUTHOR,
+  PKG_DESCRIPTION,
+  PKG_LICENSE,
+  PKG_NAME,
+} from "./scripts/package-meta.ts";
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
@@ -53,7 +58,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: --version <x.y.z> (to create a new version first: npm run generateBothPgextAndFullsqlscript -- patch|minor|major)";
+  "Usage: --version <x.y.z> (to create a new version first: deno task generateBothPgextAndFullsqlscript patch|minor|major)";
 
 let args: { version?: string };
 let positionals: string[];
@@ -76,13 +81,10 @@ if (!semver.valid(args.version)) {
 }
 const version: string = args.version;
 
-const require = createRequire(import.meta.url);
-const pkg = require("./package.json");
-
-const pkgName: string = pkg.name;
-const description: string = pkg.description;
-const author: string = pkg.author;
-const license: string = pkg.license;
+const pkgName = PKG_NAME;
+const description = PKG_DESCRIPTION;
+const author = PKG_AUTHOR;
+const license = PKG_LICENSE;
 
 const MIGRATIONS_DIR = "supabase/migrations";
 // The full scripts, fsm_core--<version>.sql: supabase-dump-for-full-version.ts
@@ -268,18 +270,17 @@ const zipName = `${pkgName}-${version}.zip`;
 const tmpRepo = join(tmpdir(), `pgxn-build-${Date.now()}`);
 try {
   mkdirSync(tmpRepo, { recursive: true });
-  execSync(`cp -r "${TEMP_BUILD_DIR}/." "${tmpRepo}/"`, { shell: true });
-  execSync(`git init -q "${tmpRepo}"`, { shell: true });
-  execSync(`git -C "${tmpRepo}" add .`, { shell: true, stdio: "pipe" });
+  execSync(`cp -r "${TEMP_BUILD_DIR}/." "${tmpRepo}/"`);
+  execSync(`git init -q "${tmpRepo}"`);
+  execSync(`git -C "${tmpRepo}" add .`, { stdio: "pipe" });
   const treeHash = execSync(`git -C "${tmpRepo}" write-tree`, {
     encoding: "utf8",
-    shell: true,
   }).trim();
   execSync(
     `git -C "${tmpRepo}" archive --format=zip --prefix="${pkgName}-${version}/" "${treeHash}" > "${
       join(process.cwd(), zipName)
     }"`,
-    { shell: true, stdio: "inherit" },
+    { stdio: "inherit" },
   );
 } finally {
   rmSync(tmpRepo, { recursive: true, force: true });
