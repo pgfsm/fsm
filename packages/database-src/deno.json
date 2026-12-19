@@ -20,6 +20,7 @@
     "generate:pg-types": "deno run --allow-read --allow-write scripts/generate-fsm-json-postgres-types.ts",
     "stress": "deno run --allow-net --allow-env --allow-read --allow-write scripts/stress/run.ts",
     "check:version": "deno run --allow-read scripts/check-fsm-core-version.ts",
-    "compare:pgext": "deno run --allow-all compare-pgext-and-fullsqlscript.ts"
+    "compare:pgext": "deno run --allow-all compare-pgext-and-fullsqlscript.ts",
+    "sim:db:build": "deno run --allow-net --allow-env --allow-read --allow-sys scripts/sim/build-sim-db.ts"
   }
 }
