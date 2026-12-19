@@ -30,6 +30,13 @@ const engineDenoJson = JSON.parse(
 );
 const engineVersionRange = `^${engineDenoJson.version}`;
 
+// @pgfsm/clock (SPEC-015's clock seam, #644) is published to npm on its own,
+// same real-dependency treatment as @pgfsm/db.
+const clockDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-clock-ts/deno.json"),
+);
+const clockVersionRange = `^${clockDenoJson.version}`;
+
 await build({
   // Library only: the fsmctl/pgcron/fsmscheduler bins moved to @pgfsm/ctl
   // as `pgfsmctl` subcommands (SPEC-005).
@@ -43,6 +50,7 @@ await build({
     deno: true,
   },
   mappings: {
+    "@pgfsm/clock": { name: "@pgfsm/clock", version: clockVersionRange },
     "@pgfsm/db": { name: "@pgfsm/db", version: dbVersionRange },
     "@pgfsm/db/database.types": {
       name: "@pgfsm/db",

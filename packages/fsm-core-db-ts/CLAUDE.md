@@ -78,6 +78,11 @@ protocol live in the root `CLAUDE.md` / `AGENTS.md`.
   in `test/access-control.test.ts`; the DB tests need a `DATABASE_URL` whose
   user is the schema owner (a member of every `fsm_*` role)
 - `pg-utils.ts` — small pg param helpers (e.g. `toJsonbParam`)
+- `transaction-hook.ts` — `withTransactionHook(pool, hook)` (SPEC-015 §3, #644):
+  every query reports its transaction boundary (begin, statement, commit,
+  rollback, and which connection) to `hook`, awaited before the query is sent,
+  so a simulator can interleave open transactions. Without a hook it returns the
+  pool itself. Tests in `test/transaction-hook.test.ts`
 - `const.ts` — schema/table name constants (`FSM_SCHEMA`,
   `FSM_SCHEMA_FN_VERSION`, `QUEUE_SCHEMA`, …)
 - `custom.types.ts` — shared types (e.g. `DBDeps`)

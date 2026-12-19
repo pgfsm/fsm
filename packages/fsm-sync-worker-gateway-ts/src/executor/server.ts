@@ -20,6 +20,7 @@
 // can't be read fails it as a SyncOperationTransportError, which isn't
 // counted (SPEC-018, section 4).
 
+import { clearTimeout, randomUUID, setTimeout, type Timer } from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import {
@@ -248,7 +249,7 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
 type PendingCall = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: Timer;
 };
 
 /** A registered executor's live session: its outbound stream and calls in flight. */
@@ -321,7 +322,7 @@ export class SyncExecutorServer {
         ),
       );
     }
-    const callId = crypto.randomUUID();
+    const callId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         session.pending.delete(callId);

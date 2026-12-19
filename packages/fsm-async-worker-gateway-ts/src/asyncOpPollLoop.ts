@@ -11,6 +11,7 @@
 // end to end, including its own Postgres connection (DBDeps), rather than
 // being invoked by an external orchestrator's poll/claim/archive loop.
 
+import { nowDate, sleep } from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 import type { AsyncOperationWorkerClaim, DBDeps, Json } from "@pgfsm/db";
 import {
@@ -177,7 +178,7 @@ export async function dispatchAndArchive(
   invokeTimeoutMs: number,
   maxDeliveryAttempts: number = DEFAULT_MAX_DELIVERY_ATTEMPTS,
 ): Promise<void> {
-  const executionStartedAt = new Date();
+  const executionStartedAt = nowDate();
   let eventOutput: Json = null;
   let eventStatus = "succeeded";
   let errorMessage: string | null = null;
@@ -234,7 +235,7 @@ export async function dispatchAndArchive(
     eventOutput = { error: errorMessage };
   }
 
-  const executionFinishedAt = new Date();
+  const executionFinishedAt = nowDate();
 
   // Outcome-dependent prefix, matching fsm-async-worker-ts's working
   // convention exactly (fsmasyncoperationworker-helper.ts's
@@ -402,7 +403,7 @@ export function startAsyncOpPollLoop(
   (async () => {
     while (!options.signal?.aborted) {
       await pollOnce(sidecar, deps, pollOptions);
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      await sleep(intervalMs);
     }
   })();
 

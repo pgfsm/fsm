@@ -196,6 +196,12 @@ jobs:
       - name: fsm_core SQL reads the clock through the seams
         run: deno run --allow-read --allow-run=git scripts/check-sql-clock-seams.ts
 
+      # Blocking: worker, gateway and SDK TypeScript reads the clock, sets
+      # timers and draws randomness only through @pgfsm/clock, or the
+      # deterministic simulator sees real time (SPEC-015 AC3, #644).
+      - name: Worker code uses @pgfsm/clock
+        run: deno run --allow-read --allow-run=git scripts/check-clock-seams.ts
+
       # Blocking: every package's declared licence (manifest, build-npm.ts,
       # LICENSE file) matches REUSE.toml, and no shipped Apache-2.0 code
       # imports AGPL-3.0-only code (SPEC-017, #709).
@@ -230,6 +236,7 @@ jobs:
           packages/fsm-async-worker-gateway-ts/test
           packages/fsm-async-worker-sdk-ts/src/index.ts packages/fsm-async-worker-sdk-ts/test
           packages/fsm-logging-ts/src/index.ts
+          packages/fsm-clock-ts/src/index.ts packages/fsm-clock-ts/test
 
       # Blocking (#579; it was continue-on-error while failures were left red).
       # DB-free unit suites only: the DB-backed suites run in the Database job.
@@ -237,7 +244,7 @@ jobs:
       # because their DB tests skip themselves without DATABASE_URL.
       - name: Test (unit)
         if: needs.changes.outputs.code == 'true'
-        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-engine-ts/test packages/fsm-sync-worker-ts/test packages/fsm-sync-worker-gateway-ts/test packages/fsm-sync-worker-sdk-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test packages/fsm-api-ts/stoker-src packages/fsm-api-ts/test scripts/check-licenses.test.ts packages/database-src/scripts/prerequisites-sql.test.ts packages/database-src/scripts/upgrade-script-preamble.test.ts
+        run: deno test --allow-all packages/fsm-compiler-ts packages/fsm-cli-ts packages/fsm-ctl-ts packages/fsm-core-db-ts/test packages/fsm-engine-ts/test packages/fsm-sync-worker-ts/test packages/fsm-sync-worker-gateway-ts/test packages/fsm-sync-worker-sdk-ts/test packages/fsm-async-worker-gateway-ts/test packages/fsm-async-worker-sdk-ts/test packages/fsm-api-ts/stoker-src packages/fsm-api-ts/test scripts/check-licenses.test.ts scripts/check-clock-seams.test.ts packages/fsm-clock-ts/test packages/database-src/scripts/prerequisites-sql.test.ts packages/database-src/scripts/upgrade-script-preamble.test.ts
 
   python-async-worker-sdk:
     name: Python async worker SDK (test · build)

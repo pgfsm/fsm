@@ -23,6 +23,16 @@
 // This is the reference implementation for a compiled-language worker SDK
 // (e.g. Rust) to follow — see ADR-003's Activity Gateway revision.
 
+import {
+  clearInterval,
+  clearTimeout,
+  monotonicNow,
+  now,
+  random,
+  setInterval,
+  setTimeout,
+  type Timer,
+} from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import {
@@ -288,7 +298,7 @@ export function reconnectDelayMs(
   maxMs: number,
 ): number {
   const ceiling = Math.min(maxMs, initialMs * 2 ** Math.max(0, attempt - 1));
-  return Math.floor(Math.random() * ceiling);
+  return Math.floor(random() * ceiling);
 }
 
 /** A parsed `gatewayAddress`. */
@@ -522,7 +532,7 @@ export class ActorWorker {
     while (!this.stopped && !this.stopping) {
       const session = { registered: false };
       let lastError: unknown = null;
-      const started = Date.now();
+      const started = now();
       try {
         await this.runSession(registeredActors, session);
       } catch (error) {
@@ -536,7 +546,7 @@ export class ActorWorker {
       }
 
       const stable = session.registered &&
-        Date.now() - started >= STABLE_SESSION_MS;
+        now() - started >= STABLE_SESSION_MS;
       failures = stable ? 0 : failures + 1;
       if (maxAttempts > 0 && failures >= maxAttempts) {
         throw new Error(
@@ -579,10 +589,12 @@ export class ActorWorker {
           "Draining {count} in-flight invoke(s) before stopping (up to {graceMs}ms)",
           { count: this.inFlight.size, graceMs },
         );
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        let timer: Timer | undefined;
         await Promise.race([
           Promise.allSettled([...this.inFlight]),
-          new Promise((resolve) => (timer = setTimeout(resolve, graceMs))),
+          new Promise((
+            resolve,
+          ) => (timer = setTimeout(() => resolve(undefined), graceMs))),
         ]);
         clearTimeout(timer);
       }
@@ -752,7 +764,7 @@ export class ActorWorker {
 
     const responses = client.session(outbox, { headers });
     const iterator = responses[Symbol.asyncIterator]();
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let heartbeat: Timer | undefined;
     // This session's running invokes, for Cancel (SPEC-012).
     const running = new Map<string, AbortController>();
 
@@ -926,12 +938,12 @@ export class ActorWorker {
       );
       return;
     }
-    const started = performance.now();
+    const started = monotonicNow();
     try {
       const output = await Promise.resolve(
         handler(parseInputJson(body.inputJson), signal),
       );
-      const durationMs = Math.max(0, Math.round(performance.now() - started));
+      const durationMs = Math.max(0, Math.round(monotonicNow() - started));
       if (warnIfSessionGone(outbox, body.invokeId, key)) return;
       outbox.push(
         new SessionRequest({

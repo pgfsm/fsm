@@ -8,6 +8,7 @@
 // `@pgfsm/logging`'s `configureLogging()` once before calling this (see
 // packages/fsm-compiler-ts's run-async-worker.eta).
 
+import { randomUUID } from "@pgfsm/clock";
 import { parseArgs } from "@std/cli/parse-args";
 import { getLogger } from "@logtape/logtape";
 import {
@@ -352,7 +353,7 @@ export async function runActorWorkerCli(
     return 1;
   }
   const workerId = settings.workerId ??
-    `typescript-${crypto.randomUUID().slice(0, 8)}`;
+    `typescript-${randomUUID().slice(0, 8)}`;
   const { gatewayAddress } = settings;
 
   logger.info("{count} actor(s) compiled into this registry", {

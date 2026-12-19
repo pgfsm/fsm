@@ -1,22 +1,15 @@
+import { sleep } from "@pgfsm/clock";
 import {
   retryDelayMs,
   SyncOperationError,
   syncOperationErrorRecord,
 } from "./sync-operation-error.ts";
 
-/** Waits `ms`, or less if `signal` aborts first. */
-export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
-}
+/**
+ * Waits `ms`, or less if `signal` aborts first: `@pgfsm/clock`'s, so a
+ * simulator controls it (SPEC-015).
+ */
+export { sleep };
 
 export type StepRetry<T> = {
   /** Computes and saves the step; throws on any failure. Given its attempt number. */

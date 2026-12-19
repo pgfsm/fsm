@@ -1,6 +1,7 @@
 // What both fsmlets (@pgfsm/sync-worker, @pgfsm/sync-worker-gateway) need to
 // run instance workers under SPEC-020: a slot per running worker, each
 // worker's lease, stuck-worker detection and the drain threshold.
+import { sleep } from "@pgfsm/clock";
 import {
   DEFAULT_INSTANCE_LEASE_SECONDS,
   InstanceLease,
@@ -184,7 +185,7 @@ export class FsmletWorkers<Info = Record<string, never>> {
   /** Resolves once no healthy worker runs. Stuck ones are not waited for. */
   async drained(pollMs = 100): Promise<void> {
     while (this.#healthy.size > 0) {
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      await sleep(pollMs);
     }
   }
 }

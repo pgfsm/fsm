@@ -123,3 +123,10 @@ export type {
 
 export { FSM_DB_ROLES, withRole } from "./40_access_control/withRole.ts";
 export type { FsmDbRole } from "./40_access_control/withRole.ts";
+export {
+  type TransactionBoundary,
+  type TransactionBoundaryKind,
+  transactionBoundaryKind,
+  type TransactionHook,
+  withTransactionHook,
+} from "./transaction-hook.ts";
