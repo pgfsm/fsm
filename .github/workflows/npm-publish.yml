@@ -42,6 +42,7 @@ on:
       - "async-worker-sdk-v[0-9]*"
       - "sync-worker-sdk-v[0-9]*"
       - "logging-v[0-9]*"
+      - "clock-v[0-9]*"
       - "ctl-v[0-9]*"
   workflow_dispatch:
     inputs:
@@ -59,6 +60,7 @@ on:
           - async-worker-sdk
           - sync-worker-sdk
           - logging
+          - clock
           - ctl
           - all
 
@@ -148,6 +150,12 @@ jobs:
           - id: logging
             path: packages/fsm-logging-ts
             tag_prefix: logging-v
+            dnt: true
+          # SPEC-015's clock seam (#644): no dependencies; on dnt for the same
+          # reason as logging.
+          - id: clock
+            path: packages/fsm-clock-ts
+            tag_prefix: clock-v
             dnt: true
           - id: ctl
             path: packages/fsm-ctl-ts

@@ -1,3 +1,4 @@
+import { randomUUID, setTimeout } from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 // @ts-types="@types/pg"
 import { Pool } from "pg";
@@ -106,7 +107,7 @@ export async function startFsmlet(
 ): Promise<FsmletHandle> {
   const signal = options?.signal;
   const maxConcurrency = options?.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
-  const fsmletId = options?.fsmletId ?? crypto.randomUUID();
+  const fsmletId = options?.fsmletId ?? randomUUID();
 
   // The type requires this; JavaScript callers (and 0.2-style calls that
   // pass options third) get told before any connection is opened (SPEC-006).

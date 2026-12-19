@@ -17,6 +17,7 @@
 // A notification for a message this gateway isn't running (another replica's)
 // cancels nothing and is ignored.
 
+import { clearTimeout, setTimeout } from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 // @ts-types="@types/pg"
 import pg from "pg";

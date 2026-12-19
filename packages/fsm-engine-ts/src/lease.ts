@@ -5,6 +5,12 @@
 // lease - 10 s, before anyone else may take over; one that hasn't renewed for
 // a whole lease is stuck, and its fsmlet stops counting it.
 import { getLogger } from "@logtape/logtape";
+import {
+  clearTimeout,
+  monotonicNow,
+  setTimeout,
+  type Timer,
+} from "@pgfsm/clock";
 import type { DBDeps } from "@pgfsm/db";
 import { renewFsmInstanceLease } from "@pgfsm/db";
 
@@ -27,14 +33,14 @@ export class InstanceLease {
   #deps?: DBDeps;
   #instanceId?: string;
   #lastRenewedAt: number;
-  #giveUpTimer?: ReturnType<typeof setTimeout>;
+  #giveUpTimer?: Timer;
   #renewing?: Promise<void>;
 
   constructor(
     /** The lease length, in seconds. */
     readonly seconds: number = DEFAULT_INSTANCE_LEASE_SECONDS,
     /** Monotonic milliseconds; injected by tests. */
-    clock: () => number = () => performance.now(),
+    clock: () => number = monotonicNow,
   ) {
     if (!(seconds > 0)) {
       throw new Error(`instance lease must be positive, got ${seconds}`);

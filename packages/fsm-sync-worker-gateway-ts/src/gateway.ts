@@ -1,3 +1,4 @@
+import { clearTimeout, randomUUID, setTimeout } from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 import { licenseNotice } from "./license.ts";
 // @ts-types="@types/pg"
@@ -176,7 +177,7 @@ export async function startSyncWorkerGateway(
   const graceMs = options.executorGraceMs ?? DEFAULT_EXECUTOR_GRACE_MS;
   const { socketPath } = options.syncExecutors;
   const { signal } = options;
-  const fsmletId = options.fsmletId ?? crypto.randomUUID();
+  const fsmletId = options.fsmletId ?? randomUUID();
   const maxConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
 
   // Every query has a time limit (SPEC-020 §5).

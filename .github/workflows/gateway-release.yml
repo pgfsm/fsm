@@ -13,7 +13,7 @@
 # tagged. If nobody approves in time, approve later and re-run the failed jobs.
 #
 # - preflight fails before anything is published if the tag doesn't match
-#   deno.json, if a version of @pgfsm/db / @pgfsm/logging this release would
+#   deno.json, if a version of @pgfsm/db / @pgfsm/logging / @pgfsm/clock this release would
 #   depend on isn't on npm, or if either package changed since its own release
 #   tag. The image compiles those packages from source while the npm package
 #   depends on their published versions; this check makes both the same code.
@@ -48,7 +48,7 @@ on:
         required: true
         type: string
       allow_unreleased_deps:
-        description: Release even if @pgfsm/db, @pgfsm/logging or @pgfsm/proto-codegen changed since their release tags (only for changes that aren't shipped, e.g. comments)
+        description: Release even if @pgfsm/db, @pgfsm/logging, @pgfsm/clock or @pgfsm/proto-codegen changed since their release tags (only for changes that aren't shipped, e.g. comments)
         type: boolean
         default: false
 
@@ -121,7 +121,7 @@ jobs:
             echo "image: $image_tags"
           } >>"$GITHUB_STEP_SUMMARY"
 
-      # build-npm.ts maps @pgfsm/db, @pgfsm/logging and @pgfsm/proto-codegen
+      # build-npm.ts maps @pgfsm/db, @pgfsm/logging, @pgfsm/clock and @pgfsm/proto-codegen
       # to `^<their deno.json version>`; the image compiles their source at
       # this commit instead.
       - name: Dependencies are released, and unchanged since
@@ -160,6 +160,7 @@ jobs:
           }
           check @pgfsm/db packages/fsm-core-db-ts db-v
           check @pgfsm/logging packages/fsm-logging-ts logging-v
+          check @pgfsm/clock packages/fsm-clock-ts clock-v
           check @pgfsm/proto-codegen packages/fsm-proto-codegen/gen/typescript proto-v
           exit $failed
 

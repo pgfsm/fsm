@@ -22,6 +22,13 @@ const proto = await rangeOf(
   "../fsm-proto-codegen/gen-sync/typescript/deno.json",
 );
 
+// @pgfsm/clock (SPEC-015's clock seam, #644) is published to npm on its own,
+// same real-dependency treatment as @pgfsm/db.
+const clockDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-clock-ts/deno.json"),
+);
+const clockVersionRange = `^${clockDenoJson.version}`;
+
 await build({
   entryPoints: [
     "./src/index.ts",
@@ -36,6 +43,7 @@ await build({
   test: false,
   shims: { deno: true },
   mappings: {
+    "@pgfsm/clock": { name: "@pgfsm/clock", version: clockVersionRange },
     "@pgfsm/db": { name: "@pgfsm/db", version: db },
     "@pgfsm/db/database.types": {
       name: "@pgfsm/db",

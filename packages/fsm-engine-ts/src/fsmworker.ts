@@ -1,4 +1,5 @@
 import { getLogger } from "@logtape/logtape";
+import { randomUUID } from "@pgfsm/clock";
 
 import type { DBDeps, Json } from "@pgfsm/db";
 
@@ -367,7 +368,7 @@ export async function startFSMWorker(
  * The lock owner recorded when a caller passes none: one id per process, so a
  * lock can still be traced to the process that holds it (#812).
  */
-const PROCESS_LOCK_OWNER = `process-${crypto.randomUUID()}`;
+const PROCESS_LOCK_OWNER = `process-${randomUUID()}`;
 
 export async function startFSMWorkerWithDBLock(
   deps: DBDeps,

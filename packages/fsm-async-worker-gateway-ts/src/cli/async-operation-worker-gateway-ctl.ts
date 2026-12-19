@@ -1,3 +1,4 @@
+import { randomUUID } from "@pgfsm/clock";
 import { parseArgs } from "@std/cli/parse-args";
 import { getLogger } from "@logtape/logtape";
 import { CATEGORY, configureLogging, isTerminal } from "@pgfsm/logging";
@@ -154,8 +155,8 @@ try {
       asyncOperationVersion: args["async-operation-version"]!,
       asyncOperationLanguage: args["async-operation-language"]!,
       input,
-      instanceId: args["instance-id"] ?? crypto.randomUUID(),
-      correlationId: args["correlation-id"] ?? crypto.randomUUID(),
+      instanceId: args["instance-id"] ?? randomUUID(),
+      correlationId: args["correlation-id"] ?? randomUUID(),
       timeoutMs: args["timeout-ms"]
         ? Number(args["timeout-ms"])
         : DEFAULT_TIMEOUT_MS,

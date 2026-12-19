@@ -1,3 +1,4 @@
+import { clearTimeout, setTimeout, type Timer } from "@pgfsm/clock";
 import type { FsmModule } from "@pgfsm/db";
 import type {
   ExecutorRegistry,
@@ -25,7 +26,7 @@ export class ServedVersions {
   private known = new Map<string, RegisteredExecutor>();
   private readonly leaving = new Map<
     string,
-    { executor: RegisteredExecutor; timer: ReturnType<typeof setTimeout> }
+    { executor: RegisteredExecutor; timer: Timer }
   >();
   private last = "[]";
   private readonly unsubscribe: () => void;

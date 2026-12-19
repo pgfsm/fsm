@@ -47,6 +47,13 @@ const protoCodegen = (subPath: string) => ({
   subPath,
 });
 
+// @pgfsm/clock (SPEC-015's clock seam, #644) is published to npm on its own,
+// same real-dependency treatment as @pgfsm/db.
+const clockDenoJson = JSON.parse(
+  await Deno.readTextFile("../fsm-clock-ts/deno.json"),
+);
+const clockVersionRange = `^${clockDenoJson.version}`;
+
 await build({
   entryPoints: [
     "./src/index.ts",
@@ -76,6 +83,7 @@ await build({
   // module instead, one invocation-text pair per bin since each bin's
   // correct npm invocation differs by name.
   mappings: {
+    "@pgfsm/clock": { name: "@pgfsm/clock", version: clockVersionRange },
     "./src/cli/gateway-invocation.ts": "./src/cli/gateway-invocation.node.ts",
     "./src/cli/gateway-ctl-invocation.ts":
       "./src/cli/gateway-ctl-invocation.node.ts",

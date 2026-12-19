@@ -1,3 +1,4 @@
+import { clearTimeout, setTimeout } from "@pgfsm/clock";
 /**
  * True when `error` represents a "path does not exist" failure from a Deno
  * filesystem call, under BOTH the real Deno runtime and the npm/npx build.

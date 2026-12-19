@@ -24,6 +24,16 @@
 // keeping the zero-DB-connections property SPEC-001 requires of the
 // polyglot side.
 
+import {
+  clearInterval,
+  clearTimeout,
+  now,
+  random,
+  randomUUID,
+  setInterval,
+  setTimeout,
+  type Timer,
+} from "@pgfsm/clock";
 import { getLogger } from "@logtape/logtape";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { safeHttp2Handler } from "../safe-http2-handler.ts";
@@ -236,7 +246,7 @@ class AsyncQueue<T> implements AsyncIterable<T> {
 interface PendingInvoke {
   resolve: (value: ActivityInvokeResult) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: Timer;
   key: string;
   /** The claimed queue message this invoke runs (SPEC-012), if known. */
   message?: InvokeMessage;
@@ -248,7 +258,7 @@ interface PendingInvoke {
   cancelling?: {
     reason: CancelReasonValue;
     at: number;
-    graceTimer?: ReturnType<typeof setTimeout>;
+    graceTimer?: Timer;
   };
 }
 
@@ -312,7 +322,7 @@ interface WorkerState {
    */
   draining: boolean;
   /** Max-connection-age and drain timers, cleared on unregister. */
-  timers: Set<ReturnType<typeof setTimeout>>;
+  timers: Set<Timer>;
   /** The HTTP/2 session its stream arrived on, closed (GOAWAY) after a drain. */
   http2Session?: http2.ServerHttp2Session;
 }
@@ -480,7 +490,7 @@ interface RunningListener {
   listener: SidecarListener;
   server: http2.Http2Server | http2.Http2SecureServer;
   sessions: Set<http2.ServerHttp2Session>;
-  keepalives: Set<ReturnType<typeof setInterval>>;
+  keepalives: Set<Timer>;
 }
 
 /** One accepted bearer token, and the name it's logged under (never the value). */
@@ -649,7 +659,7 @@ export class SidecarGateway {
       server = http2.createServer(handler);
     }
     const sessions = trackHttp2Sessions(server as http2.Http2Server);
-    const keepalives = new Set<ReturnType<typeof setInterval>>();
+    const keepalives = new Set<Timer>();
     if (listener.kind === "tcp" && this.keepaliveIntervalMs > 0) {
       server.on("session", (session) => this.keepAlive(session, keepalives));
     }
@@ -680,9 +690,9 @@ export class SidecarGateway {
    */
   private keepAlive(
     session: http2.ServerHttp2Session,
-    keepalives: Set<ReturnType<typeof setInterval>>,
+    keepalives: Set<Timer>,
   ): void {
-    let awaitingAck: ReturnType<typeof setTimeout> | undefined;
+    let awaitingAck: Timer | undefined;
     const interval = setInterval(() => {
       if (awaitingAck || session.destroyed || session.closed) return;
       awaitingAck = setTimeout(() => {
@@ -839,7 +849,7 @@ export class SidecarGateway {
       );
     }
 
-    const invokeId = crypto.randomUUID();
+    const invokeId = randomUUID();
 
     return await new Promise<ActivityInvokeResult>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -881,7 +891,7 @@ export class SidecarGateway {
               instanceId: request.instanceId,
               correlationId: request.correlationId,
               timeoutMs,
-              deadlineUnixMs: BigInt(Date.now() + timeoutMs),
+              deadlineUnixMs: BigInt(now() + timeoutMs),
             }),
           },
         }),
@@ -967,7 +977,7 @@ export class SidecarGateway {
     const pending = worker.pendingByInvokeId.get(invokeId);
     if (!pending || pending.cancelling) return false;
     clearTimeout(pending.timer);
-    pending.cancelling = { reason, at: Date.now() };
+    pending.cancelling = { reason, at: now() };
     worker.outbox.push(
       new SessionResponse({
         payload: { case: "cancel", value: new Cancel({ invokeId, reason }) },
@@ -1033,7 +1043,7 @@ export class SidecarGateway {
       actorKey: pending.key,
       reason: pending.cancelling.reason,
       outcome,
-      cancelToAckMs: Date.now() - pending.cancelling.at,
+      cancelToAckMs: now() - pending.cancelling.at,
       message: pending.message,
     };
     logger.info(
@@ -1331,7 +1341,7 @@ export class SidecarGateway {
    */
   private scheduleMaxAge(worker: WorkerState): void {
     const ageMs = Math.round(
-      this.maxConnectionAgeMs * (0.9 + Math.random() * 0.2),
+      this.maxConnectionAgeMs * (0.9 + random() * 0.2),
     );
     const ageTimer = setTimeout(() => {
       worker.timers.delete(ageTimer);
@@ -1341,10 +1351,10 @@ export class SidecarGateway {
         "Worker {workerId} reached its max connection age; draining",
         { workerId: worker.workerId },
       );
-      const deadline = Date.now() + this.connectionDrainGraceMs;
+      const deadline = now() + this.connectionDrainGraceMs;
       const poll = () => {
         if (!worker.alive) return;
-        if (worker.pendingByInvokeId.size > 0 && Date.now() < deadline) {
+        if (worker.pendingByInvokeId.size > 0 && now() < deadline) {
           const next = setTimeout(() => {
             worker.timers.delete(next);
             poll();

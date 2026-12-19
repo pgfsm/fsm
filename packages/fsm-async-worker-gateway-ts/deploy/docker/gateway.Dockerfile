@@ -7,8 +7,10 @@
 #     -t pgfsm/async-worker-gateway:dev .
 #
 # The build context is the repository root, but only the packages the gateway
-# imports are copied in (@pgfsm/db, @pgfsm/logging, @pgfsm/proto-codegen's
-# TypeScript stubs), under a workspace listing just those. `deno compile`
+# imports are copied in (@pgfsm/db, @pgfsm/logging, @pgfsm/clock,
+# @pgfsm/proto-codegen's TypeScript stubs), under a workspace listing just
+# those. A new workspace import must be added to both lists, or the compile
+# fails. `deno compile`
 # embeds the npm packages of every workspace member's package.json, so the
 # full workspace would pull in Supabase's and buf's CLI binaries (~576 MB of
 # embedded files instead of ~30 MB). Both CLIs are compiled into
@@ -28,6 +30,7 @@ FROM denoland/deno:${DENO_VERSION} AS build
 ARG VERSION=
 WORKDIR /src
 COPY packages/fsm-logging-ts packages/fsm-logging-ts
+COPY packages/fsm-clock-ts packages/fsm-clock-ts
 COPY packages/fsm-core-db-ts packages/fsm-core-db-ts
 COPY packages/fsm-async-worker-gateway-ts packages/fsm-async-worker-gateway-ts
 COPY packages/fsm-proto-codegen/gen/typescript packages/fsm-proto-codegen/gen/typescript
@@ -35,7 +38,7 @@ COPY packages/fsm-proto-codegen/gen/typescript packages/fsm-proto-codegen/gen/ty
 COPY packages/database-src/generated packages/database-src/generated
 RUN set -eux; \
     printf '%s\n' '{ "workspace": [' \
-      '"packages/fsm-logging-ts", "packages/fsm-core-db-ts",' \
+      '"packages/fsm-logging-ts", "packages/fsm-clock-ts", "packages/fsm-core-db-ts",' \
       '"packages/fsm-async-worker-gateway-ts", "packages/fsm-proto-codegen/gen/typescript"' \
       '] }' > deno.json; \
     cli=packages/fsm-async-worker-gateway-ts/src/cli; \
