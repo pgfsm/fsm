@@ -149,8 +149,14 @@ there's no per-project config for this yet) and derives everything from it:
   drain-then-exit threshold come from the engine's `FsmletWorkers`, shared with
   the gateway; the heartbeat loop calls `checkStuck()` and reports healthy and
   stuck workers. `instanceLeaseSeconds` (default 60) is checked against the
-  pool's `query_timeout` (default 15 s) before connecting. Takeover tests
-  against a real database: `test/spec020-takeover.test.ts`.
+  pool's `query_timeout` (default 15 s) before connecting.
+- **Steps (SPEC-015 §1, #645).** The fsmlet's work is three named functions:
+  `heartbeat()` (stuck check, heartbeat, `"drain"` past the threshold), `poll()`
+  (claim one routed entry) and `notify(channel, payload)` (a work or
+  `fsm_worker_stop` notification), called by its LISTEN handler and heartbeat
+  loop. A mode where a simulator calls them instead (no LISTEN connection, no
+  loop) is left for the simulator itself (#646). Takeover tests against a real
+  database: `test/spec020-takeover.test.ts`.
 - `startFSMWorkerWithDBLock`/`startFSMWorker` (`fsmworker.ts`) take that
   sub-array as a required
   `syncOperationRegistrations: SyncOperationRegistration[]` parameter and thread

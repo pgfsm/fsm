@@ -258,103 +258,112 @@ export async function startFsmlet(
       .finally(() => workers.finished(instanceId, worker));
   };
 
-  // Step 2: dedicated LISTEN connection for work notifications and stop signals.
-  const listenClient = await pool.connect();
+  // The fsmlet's work, as three steps (SPEC-015 §1, #645): one heartbeat, one
+  // notification, one fallback poll. Its LISTEN handler and heartbeat loop
+  // below call them.
   const workChannel = fsmletNotifyChannel(fsmletId);
-  await listenClient.query(`LISTEN "${workChannel}"`);
-  await listenClient.query(`LISTEN fsm_worker_stop`);
 
-  listenClient.on("notification", (msg) => {
-    if (msg.channel === workChannel) {
-      // Step 3: on each 'fsm_fsmlet_work' notify, call claimScheduledForFsmlet() atomically then start the FSM worker.
-      processNextWork().catch((err) =>
+  // Steps 4-5: one heartbeat. SPEC-020 §7: a worker that hasn't renewed its
+  // lease for a whole lease is stuck. It's aborted, its slot freed and it
+  // isn't counted as active; the heartbeat reports it separately. Too many
+  // stuck: a stuck await can't be cancelled, so the fsmlet drains and exits
+  // with an error for its supervisor to restart the process.
+  const heartbeat = async (): Promise<"ok" | "drain"> => {
+    const stuck = workers.checkStuck();
+    if (stuck.length > 0) {
+      logger.error(
+        "Fsmlet {fsmletId}: {count} worker(s) stuck, their slots freed: {instanceIds}",
+        { fsmletId, count: stuck.length, instanceIds: stuck },
+      );
+    }
+    try {
+      await fsmletHeartbeat(
+        deps,
+        fsmletId,
+        workers.healthyCount,
+        workers.stuckCount,
+      );
+    } catch (err) {
+      logger.warning("Fsmlet {fsmletId}: heartbeat failed: {error}", {
+        fsmletId,
+        error: err,
+      });
+    }
+    if (workers.overStuckThreshold) {
+      draining = true;
+      logger.error(
+        "Fsmlet {fsmletId}: {stuck} workers stuck (threshold {threshold}); draining and exiting",
+        {
+          fsmletId,
+          stuck: workers.stuckCount,
+          threshold: workers.stuckThreshold,
+        },
+      );
+      return "drain";
+    }
+    return "ok";
+  };
+
+  // Step 3: a notification. On 'fsm_fsmlet_work_<id>', claim the next routed
+  // entry (claimScheduledForFsmlet, atomic) and start its worker; on
+  // 'fsm_worker_stop', abort that instance's worker.
+  const notify = async (channel: string, payload?: string): Promise<void> => {
+    if (channel === workChannel) {
+      await processNextWork().catch((err) =>
         logger.error("Fsmlet {fsmletId}: processNextWork error: {error}", {
           fsmletId,
           error: err,
         })
       );
     }
-    if (msg.channel === "fsm_worker_stop" && msg.payload) {
-      workers.get(msg.payload)?.controller.abort();
-      options?.onWorkerStop?.(msg.payload);
+    if (channel === "fsm_worker_stop" && payload) {
+      workers.get(payload)?.controller.abort();
+      options?.onWorkerStop?.(payload);
     }
-  });
+  };
 
+  // Step 5: the fallback poll for work whose notification was missed.
+  const poll = async (): Promise<void> => {
+    await processNextWork().catch((err) =>
+      logger.warning("Fsmlet {fsmletId}: fallback poll error: {error}", {
+        fsmletId,
+        error: err,
+      })
+    );
+  };
+
+  // Step 2: dedicated LISTEN connection for work notifications and stop
+  // signals.
+  const listenClient = await pool.connect();
+  await listenClient.query(`LISTEN "${workChannel}"`);
+  await listenClient.query(`LISTEN fsm_worker_stop`);
+  listenClient.on("notification", (msg) => {
+    void notify(msg.channel, msg.payload);
+  });
   logger.info(
     "Fsmlet {fsmletId}: LISTEN active on {workChannel} + fsm_worker_stop",
-    {
-      fsmletId,
-      workChannel,
-    },
+    { fsmletId, workChannel },
   );
 
-  // Step 4 & 5: heartbeat + fallback poll loop (the daemon's main blocking task).
-  const runHeartbeatAndFallback = async () => {
+  // Steps 4 & 5: heartbeat + fallback poll loop (the daemon's main task).
+  const main = (async () => {
     let ticksSinceLastFallback = 0;
     const fallbackEveryNHeartbeats = Math.ceil(
       FALLBACK_POLL_INTERVAL_MS / HEARTBEAT_INTERVAL_MS,
     );
-
     while (!signal?.aborted) {
       await sleep(HEARTBEAT_INTERVAL_MS);
       if (signal?.aborted) break;
-
-      // SPEC-020 §7: a worker that hasn't renewed its lease for a whole lease
-      // is stuck. It's aborted, its slot freed and it isn't counted as
-      // active; the heartbeat reports it separately.
-      const stuck = workers.checkStuck();
-      if (stuck.length > 0) {
-        logger.error(
-          "Fsmlet {fsmletId}: {count} worker(s) stuck, their slots freed: {instanceIds}",
-          { fsmletId, count: stuck.length, instanceIds: stuck },
-        );
-      }
-      try {
-        await fsmletHeartbeat(
-          deps,
-          fsmletId,
-          workers.healthyCount,
-          workers.stuckCount,
-        );
-      } catch (err) {
-        logger.warning("Fsmlet {fsmletId}: heartbeat failed: {error}", {
-          fsmletId,
-          error: err,
-        });
-      }
-
-      // Too many stuck: a stuck await can't be cancelled, so drain and exit
-      // with an error for the supervisor to restart the process.
-      if (workers.overStuckThreshold) {
-        draining = true;
-        logger.error(
-          "Fsmlet {fsmletId}: {stuck} workers stuck (threshold {threshold}); draining and exiting",
-          {
-            fsmletId,
-            stuck: workers.stuckCount,
-            threshold: workers.stuckThreshold,
-          },
-        );
-        break;
-      }
-
+      if ((await heartbeat()) === "drain") break;
       ticksSinceLastFallback++;
       if (ticksSinceLastFallback >= fallbackEveryNHeartbeats) {
         ticksSinceLastFallback = 0;
-        processNextWork().catch((err) =>
-          logger.warning(
-            "Fsmlet {fsmletId}: fallback poll error: {error}",
-            {
-              fsmletId,
-              error: err,
-            },
-          )
-        );
+        void poll();
       }
     }
-  };
+  })();
 
-  const daemon = runHeartbeatAndFallback().then(async () => {
+  const daemon = main.then(async () => {
     // Graceful drain: abort stragglers and wait for the healthy workers to
     // exit (stuck ones never may; their leases run out).
     workers.abortAll();
