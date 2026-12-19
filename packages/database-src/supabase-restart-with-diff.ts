@@ -6,6 +6,7 @@ import { getExistingHighestPkgVersion } from "./get-existing-highest-pkg-version
 import { PKG_NAME } from "./scripts/package-meta.ts";
 import { SQL_LICENSE_HEADER } from "./scripts/prerequisites-sql.ts";
 import {
+  NON_POSTGRES_SERVICES,
   SUPABASE_CLI,
   SUPABASE_CMD,
   supabaseArgs,
@@ -249,26 +250,6 @@ async function diffSchema(
     ]),
   );
 }
-
-/**
- * Every Supabase service but Postgres (what CI runs with, too): the diff,
- * the dump (`db dump --local`) and `gen types --local` need only Postgres.
- */
-export const NON_POSTGRES_SERVICES = [
-  "gotrue",
-  "realtime",
-  "storage-api",
-  "imgproxy",
-  "kong",
-  "mailpit",
-  "postgrest",
-  "postgres-meta",
-  "studio",
-  "edge-runtime",
-  "logflare",
-  "vector",
-  "supavisor",
-];
 
 // deno task supabase:start:env, with the .env loaded above.
 // With enableAllServices false (the default) only Postgres starts: faster,

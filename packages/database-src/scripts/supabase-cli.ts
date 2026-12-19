@@ -17,7 +17,9 @@
 // As a command line (what the supabase:* deno tasks run):
 //   deno run --allow-all scripts/supabase-cli.ts <supabase args…>
 // adds `--workdir <dir>` unless the arguments name one: $SUPABASE_WORKDIR when
-// set, else this package's directory.
+// set, else this package's directory. `--postgres-only` (this wrapper's own
+// flag) becomes `-x <every service but Postgres>`: `supabase start
+// --postgres-only` is `deno task supabase:start:db`.
 
 import { dirname } from "node:path";
 
@@ -35,6 +37,34 @@ export function supabaseArgs(args: string[]): string[] {
   return ["run", "--allow-all", SUPABASE_CLI, ...args];
 }
 
+/**
+ * Every Supabase service but Postgres, for `supabase start -x`. The diff, the
+ * dump (`db dump --local`), `gen types --local`, pgTAP and CI's database jobs
+ * need only Postgres, which starts faster and with far less memory.
+ */
+export const NON_POSTGRES_SERVICES = [
+  "gotrue",
+  "realtime",
+  "storage-api",
+  "imgproxy",
+  "kong",
+  "mailpit",
+  "postgrest",
+  "postgres-meta",
+  "studio",
+  "edge-runtime",
+  "logflare",
+  "vector",
+  "supavisor",
+];
+
+/** `args` with `--postgres-only` replaced by `-x <NON_POSTGRES_SERVICES>`. */
+export function expandPostgresOnly(args: string[]): string[] {
+  return args.flatMap((a) =>
+    a === "--postgres-only" ? ["-x", NON_POSTGRES_SERVICES.join(",")] : [a]
+  );
+}
+
 /** `args` plus `--workdir`, unless they already name one. */
 export function withWorkdir(
   args: string[],
@@ -48,7 +78,7 @@ export function withWorkdir(
 
 if (import.meta.main) {
   const { code } = await new Deno.Command(SUPABASE_CMD, {
-    args: supabaseArgs(withWorkdir(Deno.args)),
+    args: supabaseArgs(withWorkdir(expandPostgresOnly(Deno.args))),
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",

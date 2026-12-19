@@ -137,7 +137,7 @@ jobs:
           path: ${{ env.DB_DIR }}/full-release/full-release-${{ needs.preflight.outputs.version }}
 
       - name: compare-pgext-and-fullsqlscript.ts
-        run: deno run --allow-all compare-pgext-and-fullsqlscript.ts "${{ needs.preflight.outputs.version }}" --pg ${{ matrix.pg }}
+        run: deno task compare:pgext "${{ needs.preflight.outputs.version }}" --pg ${{ matrix.pg }}
 
   pgxn:
     name: 4. PGXN upload

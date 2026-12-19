@@ -48,6 +48,16 @@ deno task supabase:db:addfakeusers
 deno task supabase:db:deletefakeusers
 ```
 
+## Checks before a PR
+
+```bash
+deno task verify    # type-check every script, the Deno tests, check:version
+deno task test:db   # the Deno tests including the DB-backed ones (needs
+                    # DATABASE_URL, read from ../../.env)
+```
+
+CI runs the same type-check (`deno task check`) and tests.
+
 ## Testing (pgTAP)
 
 Tests live in `supabase/tests/` — the directory name the Supabase CLI's pgTAP

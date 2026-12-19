@@ -10,9 +10,8 @@ package's own `CLAUDE.md` for the exact commands.
 
 ## A. Editing `fsm.machine.schema.v3.json`
 
-1. **Regenerate both generated-type outputs**, from `packages/database-src/` (or
-   the equivalent `deno task` from `packages/fsm-compiler-ts/` — both resolve to
-   the same script, see that package's `CLAUDE.md`):
+1. **Regenerate both generated-type outputs**, from `packages/database-src/`:
+   `deno task generate:schema` runs both of these:
    - `deno task generate:fsm-types` — rewrites
      `packages/database-src/generated/fsm-machine-schema.types.ts`
    - `deno task generate:pg-types` — rewrites
@@ -65,7 +64,7 @@ package's own `CLAUDE.md` for the exact commands.
    `deno task restart-with-diff <bump>` (`supabase-restart-with-diff.ts`) on its
    own, don't run the combined script afterwards: it would create _another_
    version. Dump the full scripts for the version you just created instead:
-   `deno run --allow-all supabase-dump-for-full-version.ts --version <to>`.
+   `deno task dump:full --version <to>`.
 
    **The diff doesn't capture everything.** Add by hand to the upgrade script
    (see `packages/database-src/CLAUDE.md`'s Access control section): role
@@ -77,12 +76,12 @@ package's own `CLAUDE.md` for the exact commands.
    script, run `deno task supabase:db:reset` and dump the full scripts again so
    they match.
 
-   **Before the PR:** `deno task supabase:test:db` (pgTAP),
-   `deno task check:version`, and optionally the release check that the
-   plain-SQL install and `CREATE EXTENSION` agree:
+   **Before the PR:** `deno task supabase:test:db` (pgTAP), `deno task verify`
+   (type-check, the package's Deno tests, `check:version`), and optionally the
+   release check that the plain-SQL install and `CREATE EXTENSION` agree:
    `deno task buildBothPgextAndFullsqlscript --version <to>`, then
-   `deno run --allow-all compare-pgext-and-fullsqlscript.ts <to>` (Docker; the
-   build output in `pgxn-dist/` and `full-release/` is gitignored).
+   `deno task compare:pgext <to>` (Docker; the build output in `pgxn-dist/` and
+   `full-release/` is gitignored).
 
    **Shared-service caveat**: only one worktree can run local Supabase at a time
    — coordinate before running this (see `AGENTS.md`'s worktree note). The

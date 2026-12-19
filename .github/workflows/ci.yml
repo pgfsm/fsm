@@ -238,6 +238,16 @@ jobs:
           packages/fsm-logging-ts/src/index.ts
           packages/fsm-clock-ts/src/index.ts packages/fsm-clock-ts/test
 
+      # packages/database-src's scripts (the version flow, the dump, the PGXN
+      # build, the sim build, …) aren't a published package, so the list above
+      # skips them; they run with `deno run`, which doesn't type-check, and five
+      # type errors sat in build-both-pgext-and-fullsqlscript.ts unnoticed
+      # (#827).
+      - name: Type-check packages/database-src scripts
+        if: needs.changes.outputs.code == 'true'
+        working-directory: packages/database-src
+        run: deno task check
+
       # Blocking (#579; it was continue-on-error while failures were left red).
       # DB-free unit suites only: the DB-backed suites run in the Database job.
       # The fsm-core-db-ts and fsm-sync-worker-ts test/ dirs and the sim
@@ -489,11 +499,12 @@ jobs:
 
       # Postgres only (#612): every test here talks to it directly on 54322
       # (pgTAP, db reset, DATABASE_URL; the API and pgfsmctl tests run with
-      # DB_TYPE=postgres, so no Supabase client). -x skips pulling and starting
+      # DB_TYPE=postgres, so no Supabase client). supabase:start:db passes -x for
       # the rest of the stack (auth, storage, realtime, kong, PostgREST, studio,
-      # …). Local `deno task supabase:start` still starts everything.
+      # …; the list is in scripts/supabase-cli.ts), so none of it is pulled or
+      # started. Local `deno task supabase:start` still starts everything.
       - name: Start local Supabase (Postgres only)
-        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start:db
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
@@ -560,7 +571,7 @@ jobs:
 
       # Postgres only, as in the database job (#612).
       - name: Start local Supabase (Postgres only)
-        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start:db
 
       # Compiles supabase/schemas/*.sql into migrations and applies them.
       - name: Apply schema (db reset)
@@ -683,7 +694,7 @@ jobs:
       # migration.
       - name: Start local Supabase (Postgres only)
         working-directory: packages/database-src
-        run: deno task supabase:start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: deno task supabase:start:db
 
       # The plain-SQL install of the newest version, as a release builds it.
       - name: Dump fsm_core's install SQL
@@ -691,8 +702,8 @@ jobs:
         working-directory: packages/database-src
         run: |
           set -euo pipefail
-          version=$(deno run --allow-read get-existing-highest-pkg-version.ts fsm_core)
-          deno run --allow-all supabase-dump-for-full-version.ts --version "$version"
+          version=$(deno task getExistingHighestVersion)
+          deno task dump:full --version "$version"
           echo "file=$PWD/all-output-with-prerequisite-check/fsm_core--$version.sql" >>"$GITHUB_OUTPUT"
 
       # Frees port 54322 for the compose stack's database.
