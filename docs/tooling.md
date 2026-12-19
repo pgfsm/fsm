@@ -140,18 +140,18 @@ All workflows live in `.github/workflows/`.
 All `uses:` actions are **pinned to commit SHAs** (with a `# vX.Y.Z` comment)
 for supply-chain safety; Renovate keeps the digests updated.
 
-| Workflow             | Trigger                                                                                                        | Tool(s)                                                                                  | Purpose                                                                         |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `ci.yml`             | push `main`, PR                                                                                                | `deno fmt/lint/check/test`, the SDKs' own tests, Supabase + pgTAP, journey tests, lychee | Lint, format, type-check, test and docs-link gate                               |
-| `codeql.yml`         | push `main`, PR (not docs-only, #767), weekly cron                                                             | `github/codeql-action`                                                                   | SAST for TypeScript + Rust                                                      |
-| `reuse.yml`          | push `main`, PR                                                                                                | `fsfe/reuse-action`                                                                      | License/SPDX compliance                                                         |
-| `gitleaks.yml`       | push `main`, PR                                                                                                | `j178/prek-action` → gitleaks                                                            | Secret scanning                                                                 |
-| `sbom.yml`           | push `main`, PR (not docs-only, #767), release                                                                 | cdxgen + grype + `upload-artifact` + `action-gh-release` + `anchore/sbom-action`         | SBOM generation, CVE scan, attach SBOM to releases, dependency-graph submission |
-| `cla.yml`            | issue comment, `pull_request_target`                                                                           | `contributor-assistant/github-action`                                                    | Contributor License Agreement checks                                            |
-| `pypi-publish.yml`   | tag push (`async-worker-sdk-py-v*`)                                                                            | `setup-python` + `uv build` + `pypa/gh-action-pypi-publish`                              | Publish `pgfsm-async-worker-sdk` to PyPI                                        |
-| `crates-publish.yml` | tag push (`async-worker-sdk-rs-v*`)                                                                            | `cargo test` + `cargo publish`                                                           | Publish the `pgfsm-async-worker-sdk` crate to crates.io                         |
-| `go-publish.yml`     | tag push (`async-worker-sdk-go-v*`)                                                                            | `go test` + `git tag` + Go module proxy                                                  | Release the `fsm-async-worker-sdk-go` Go module                                 |
-| `npm-publish.yml`    | tag push (`compiler-v*`/`cli-v*`/`ctl-v*`/`db-v*`/`sync-worker-v*`/`async-worker-sdk-v*`/`logging-v*`), manual | `setup-toolchain` + dnt / `deno pack` + `npm stage publish` (OIDC)                       | Stage TS packages on npm; a maintainer approves (see below)                     |
+| Workflow             | Trigger                                                                                                                                                                                 | Tool(s)                                                                                  | Purpose                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ci.yml`             | push `main`, PR                                                                                                                                                                         | `deno fmt/lint/check/test`, the SDKs' own tests, Supabase + pgTAP, journey tests, lychee | Lint, format, type-check, test and docs-link gate                               |
+| `codeql.yml`         | push `main`, PR (not docs-only, #767), weekly cron                                                                                                                                      | `github/codeql-action`                                                                   | SAST for TypeScript + Rust                                                      |
+| `reuse.yml`          | push `main`, PR                                                                                                                                                                         | `fsfe/reuse-action`                                                                      | License/SPDX compliance                                                         |
+| `gitleaks.yml`       | push `main`, PR                                                                                                                                                                         | `j178/prek-action` → gitleaks                                                            | Secret scanning                                                                 |
+| `sbom.yml`           | push `main`, PR (not docs-only, #767), release                                                                                                                                          | cdxgen + grype + `upload-artifact` + `action-gh-release` + `anchore/sbom-action`         | SBOM generation, CVE scan, attach SBOM to releases, dependency-graph submission |
+| `cla.yml`            | issue comment, `pull_request_target`                                                                                                                                                    | `contributor-assistant/github-action`                                                    | Contributor License Agreement checks                                            |
+| `pypi-publish.yml`   | tag push (`async-worker-sdk-py-v*`)                                                                                                                                                     | `setup-python` + `uv build` + `pypa/gh-action-pypi-publish`                              | Publish `pgfsm-async-worker-sdk` to PyPI                                        |
+| `crates-publish.yml` | tag push (`async-worker-sdk-rs-v*`)                                                                                                                                                     | `cargo test` + `cargo publish`                                                           | Publish the `pgfsm-async-worker-sdk` crate to crates.io                         |
+| `go-publish.yml`     | tag push (`async-worker-sdk-go-v*`)                                                                                                                                                     | `go test` + `git tag` + Go module proxy                                                  | Release the `fsm-async-worker-sdk-go` Go module                                 |
+| `npm-publish.yml`    | tag push (`compiler-v*`/`cli-v*`/`ctl-v*`/`db-v*`/`fsm-engine-v*`/`sync-worker-v*`/`sync-worker-gateway-v*`/`sync-worker-sdk-v*`/`async-worker-sdk-v*`/`logging-v*`/`clock-v*`), manual | `setup-toolchain` + dnt / `deno pack` + `npm stage publish` (OIDC)                       | Stage TS packages on npm; a maintainer approves (see below)                     |
 
 > **What a PR runs (`ci.yml`):** its `Changed paths` job decides, from the files
 > the PR changes, which jobs can be affected; pushes to `main` always run
@@ -204,12 +204,17 @@ npm stage approve <stage-id>         # prompts for 2FA; the version goes live
 or approve on the package's page on npmjs.com (several at once, one 2FA prompt).
 Approve a dependency before its dependents: `@pgfsm/compiler` before
 `@pgfsm/cli`, `@pgfsm/proto-codegen` before `@pgfsm/async-worker-sdk`,
-`@pgfsm/db`/`@pgfsm/logging` before `@pgfsm/api`/`@pgfsm/async-worker-gateway`.
-`api-release.yml` and `gateway-release.yml` wait up to 30 minutes for the
-approval before tagging the image; after that, approve and re-run the failed
-jobs. The OIDC identity can't list staged versions, so re-running a release
-whose version is staged but unapproved fails at the stage step: approve (or
-`npm stage reject`) the staged one instead.
+`@pgfsm/proto-codegen-sync` before `@pgfsm/sync-worker-gateway` and
+`@pgfsm/sync-worker-sdk`, `@pgfsm/db`/`@pgfsm/logging` before
+`@pgfsm/api`/`@pgfsm/async-worker-gateway`, `@pgfsm/clock` before
+`@pgfsm/fsm-engine`, both fsmlets, `@pgfsm/async-worker-gateway` and
+`@pgfsm/async-worker-sdk` (#644), and `@pgfsm/fsm-engine` before
+`@pgfsm/sync-worker` and `@pgfsm/sync-worker-gateway`. `api-release.yml` and
+`gateway-release.yml` wait up to 30 minutes for the approval before tagging the
+image; after that, approve and re-run the failed jobs. The OIDC identity can't
+list staged versions, so re-running a release whose version is staged but
+unapproved fails at the stage step: approve (or `npm stage reject`) the staged
+one instead.
 
 **One-time setup per package** (npmjs.com → package → Settings → Trusted
 publishing → GitHub Actions): organization `pgfsm`, repository `fsm`, the
@@ -220,21 +225,21 @@ can't be edited (delete and recreate it instead). The built `package.json` must
 have `repository.url` = this repo; every `build-npm.ts` and the `deno pack` jobs
 set it.
 
-| Workflow file         | Packages                                                                                                                      |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `npm-publish.yml`     | `@pgfsm/compiler`, `@pgfsm/cli`, `@pgfsm/ctl`, `@pgfsm/db`, `@pgfsm/sync-worker`, `@pgfsm/async-worker-sdk`, `@pgfsm/logging` |
-| `proto-publish.yml`   | `@pgfsm/proto-codegen`, `@pgfsm/proto-codegen-sync`                                                                           |
-| `gateway-release.yml` | `@pgfsm/async-worker-gateway`                                                                                                 |
-| `api-release.yml`     | `@pgfsm/api`                                                                                                                  |
+| Workflow file         | Packages                                                                                                                                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm-publish.yml`     | `@pgfsm/compiler`, `@pgfsm/cli`, `@pgfsm/ctl`, `@pgfsm/db`, `@pgfsm/fsm-engine`, `@pgfsm/sync-worker`, `@pgfsm/sync-worker-gateway`, `@pgfsm/sync-worker-sdk`, `@pgfsm/async-worker-sdk`, `@pgfsm/logging`, `@pgfsm/clock` |
+| `proto-publish.yml`   | `@pgfsm/proto-codegen`, `@pgfsm/proto-codegen-sync`                                                                                                                                                                        |
+| `gateway-release.yml` | `@pgfsm/async-worker-gateway`                                                                                                                                                                                              |
+| `api-release.yml`     | `@pgfsm/api`                                                                                                                                                                                                               |
 
-A package that isn't on npm yet (`@pgfsm/cli`, `@pgfsm/ctl` and `@pgfsm/api` as
-of #719, `@pgfsm/proto-codegen-sync` as of #736) may have no settings page to
-add the trusted publisher to. If so, stage its first version by hand:
-`npm login`, `deno task build:npm <version>
---copy-readme` in the package, then
-`npm stage publish --access public` from its `dist/`. That creates the package
-(npm shows a public `0.0.0-stage` placeholder until approval). Then add the
-trusted publisher and approve.
+A package that isn't on npm yet (as of #822: `@pgfsm/cli`, `@pgfsm/ctl`,
+`@pgfsm/fsm-engine`, `@pgfsm/sync-worker-gateway`, `@pgfsm/sync-worker-sdk` and
+`@pgfsm/proto-codegen-sync`) has no settings page to add the trusted publisher
+to, so its tag fails with `ENEEDAUTH` (as `clock-v0.1.0` did). Stage its first
+version by hand: `npm login`, `deno task build:npm <version> --copy-readme` in
+the package, then `npm stage publish --access public` from its `dist/`. That
+creates the package (npm shows a public `0.0.0-stage` placeholder until
+approval). Then add the trusted publisher and approve.
 
 ---
 
