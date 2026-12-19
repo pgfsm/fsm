@@ -70,7 +70,8 @@ technique comes from FoundationDB and is now used by TigerBeetle, Turso, Rust's
   main property to test.
 - **Push-assign with a lease underneath** (ADR-002, ADR-003). Dispatch timing
   lives partly inside Postgres: the scheduler is a pg_cron job (SPEC-003),
-  assignment goes over `pg_notify`, and leases use `now()`.
+  assignment goes over `pg_notify`, and leases use `now()` (since SPEC-020,
+  `tx_now()`).
 - **Polyglot activity tier** (ADR-003, SPEC-007). TS, Python, Rust and Go SDKs
   talk to the gateway over TCP. The **real SDK code** must be under test, not a
   stand-in (see [Decision](#decision)).
@@ -193,17 +194,19 @@ The design has six parts.
   `clock_timestamp()` / `current_timestamp` and similar in both places, outside
   the seam functions.
 - **pgmq stays pristine.** pgmq is the installed extension (`00_pre_ext` only
-  runs `CREATE EXTENSION pgmq`; the vendored `…_PGMQ_source.sql` is
-  commented-out reference). Its functions read the clock in 10 places on pgmq
-  1.4.4, including the visibility-timeout arithmetic. Neither the extension nor
-  the repo's copy is edited. The sim DB build (`scripts/sim/build-sim-db.ts`)
-  rewrites the installed functions' bodies and pgmq's column defaults to the
-  seams in the target database, so it follows whatever pgmq version is
-  installed. Its test fails if a pgmq bump reads the clock in a form the rewrite
-  misses.
+  runs `CREATE EXTENSION pgmq`; the repo has no copy of its source). Its
+  functions read the clock in 10 places on pgmq 1.4.4, including the
+  visibility-timeout arithmetic. Neither the extension nor the repo's copy is
+  edited. The sim DB build (`scripts/sim/build-sim-db.ts`) rewrites the
+  installed functions' bodies and pgmq's column defaults to the seams in the
+  target database, so it follows whatever pgmq version is installed. Its test
+  fails if a pgmq bump reads the clock in a form the rewrite misses.
 - **pg_cron is not run in sim.** The scheduler job is unscheduled in the sim
   database, and the simulator calls the scheduler function as an explicit step,
   so the PRNG decides when it fires, including "it didn't fire for a while".
+  Since SPEC-020 that function also runs the orphan sweep, which hands an
+  ownerless instance with waiting work to a new owner, so the same step drives
+  takeovers.
 - **`pg_notify`.** The simulator owns the `LISTEN` connections. A notification
   is delivered, delayed or dropped as a step. Dropping one is how the lease
   fallback underneath push-assign gets tested.

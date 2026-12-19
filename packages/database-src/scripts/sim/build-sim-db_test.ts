@@ -128,6 +128,47 @@ Deno.test({
     }),
 });
 
+// SPEC-020's takeover (lock_fsm_instance, #813) makes the messages an earlier
+// owner read visible again with vt = wall_now(), and the new owner's
+// pgmq.read must then see them. That holds on virtual time only if pgmq.read's
+// visibility check reads the same clock, which is what the rewrite gives it.
+Deno.test({
+  name:
+    "after the sim build a vt = wall_now() reset makes a read message visible on virtual time",
+  ...integration,
+  fn: () =>
+    inRolledBackTxn(async (c) => {
+      await buildSimDb(c);
+      await c.query(
+        `DO $$ BEGIN EXECUTE format('GRANT fsm_sim TO %I', session_user); END $$`,
+      );
+      const setNow = (t: string) =>
+        c.query(`SELECT set_config('fsm_core.sim_now', $1, true)`, [t]);
+      await c.query(`SELECT pgmq.create('sim_build_test_reset')`);
+
+      await setNow("2030-01-01 00:00:00+00");
+      await c.query(`SELECT pgmq.send('sim_build_test_reset', '{}'::jsonb)`);
+      const read = () =>
+        c.query(`SELECT msg_id FROM pgmq.read('sim_build_test_reset', 30, 1)`);
+      assertEquals((await read()).rowCount, 1, "the earlier owner reads it");
+
+      await setNow("2030-01-01 00:00:05+00");
+      assertEquals((await read()).rowCount, 0, "hidden for the read's 30s");
+
+      // The reset lock_fsm_instance does on a takeover, at the same virtual
+      // time: only read messages, so a delayed one keeps its future vt.
+      await c.query(
+        `UPDATE pgmq.q_sim_build_test_reset SET vt = fsm_core.wall_now()
+         WHERE read_ct > 0`,
+      );
+      assertEquals(
+        (await read()).rowCount,
+        1,
+        "the new owner reads it straight after the reset, at the same virtual time",
+      );
+    }),
+});
+
 Deno.test({
   name: "after the sim build pgmq still runs on real time outside fsm_sim",
   ...integration,

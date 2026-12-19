@@ -4,14 +4,22 @@
 // fsm_core.wall_now(). Our own SQL already does (#642, enforced by
 // scripts/check-sql-clock-seams.ts). pgmq doesn't, and stays pristine: it is
 // the pgmq extension Postgres has installed (00_pre_ext only runs
-// CREATE EXTENSION pgmq; the vendored PGMQ_source.sql is commented-out
-// reference). So this script rewrites the installed extension's functions and
-// the pgmq tables' column defaults in the target database, whatever pgmq
-// version that is. Nothing in the repo or in production is edited.
+// CREATE EXTENSION pgmq; the repo has no copy of its source). So this script
+// rewrites the installed extension's functions and the pgmq tables' column
+// defaults in the target database, whatever pgmq version that is. Nothing in
+// the repo or in production is edited.
+//
+// pgmq.read's visibility check (vt <= clock_timestamp()) becomes
+// vt <= fsm_core.wall_now(), the clock SPEC-020's lock_fsm_instance uses when it
+// makes an earlier owner's messages visible again (vt = wall_now()). Both on
+// virtual time is what lets the simulator test a takeover.
 //
 // It also unschedules the pg_cron scheduler job: in a simulation the simulator
 // calls fsm_core.schedule_all_pending() as an explicit step, so the seed
-// decides when it fires.
+// decides when it fires. Since SPEC-020 (#813) that call is also the orphan
+// sweep (sweep_orphaned_fsm_instances(), at most 100 instances a run), the only
+// thing that hands an ownerless instance with waiting work to a new owner. A
+// simulation that never calls it never tests a takeover.
 //
 // pgmq.read_with_poll() loops until wall_now() passes a deadline, so on frozen
 // virtual time it never returns. Nothing in the repo calls it; the simulator
@@ -86,7 +94,7 @@ export async function buildSimDb(client: ClientBase): Promise<SimBuildReport> {
   );
   if (!seams.rows[0].ok) {
     throw new Error(
-      "fsm_core.tx_now() / wall_now() not found: the sim build needs fsm_core >= 2.2.0 (#642)",
+      "fsm_core.tx_now() / wall_now() not found: the sim build needs an fsm_core with the clock seams (#642)",
     );
   }
 
@@ -118,7 +126,9 @@ export async function buildSimDb(client: ClientBase): Promise<SimBuildReport> {
   }
 
   // pgmq's functions are SECURITY INVOKER, so whoever calls them now calls the
-  // seams too. fsm_worker already has EXECUTE (#642); this covers the rest.
+  // seams too. fsm_core grants EXECUTE to fsm_worker and fsm_operator (#642,
+  // #668), so on a stock install this usually finds nothing; it covers any
+  // other role with USAGE on pgmq.
   const roles = await client.query<{ rolname: string; stmt: string }>(
     `SELECT r.rolname,
             format('GRANT EXECUTE ON FUNCTION fsm_core.tx_now(), fsm_core.wall_now() TO %I',
@@ -135,8 +145,9 @@ export async function buildSimDb(client: ClientBase): Promise<SimBuildReport> {
     report.grants.push(rolname);
   }
 
-  // Matched on the command, not the name, so a job registered under another
-  // name (pgfsmctl db cron register --name …) is caught too.
+  // Matched on the command, not the name (fsm_schedule_all_pending, which
+  // install and `pgfsmctl scheduler register` use), so a job someone scheduled
+  // by hand under another name is caught too.
   const hasCron = await client.query(
     `SELECT to_regclass('cron.job') IS NOT NULL AS ok`,
   );
