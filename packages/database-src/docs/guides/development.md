@@ -2,46 +2,50 @@
 
 ## Runtime requirements
 
-Node version is pinned via [proto](https://moonrepo.dev/docs/proto/overview) in
-the repo root's `.prototools`. To install every pinned tool:
+This package runs on Deno only, pinned via
+[proto](https://moonrepo.dev/docs/proto/overview) in the repo root's
+`.prototools`, plus Docker for the local Supabase. To install every pinned tool:
 
 ```bash
 proto install
 ```
 
-Dependencies are managed with npm:
+There is no install step: the Supabase CLI is pinned in
+`scripts/supabase-cli.ts` and fetched from npm by Deno on first use (ADR-003).
+Any Supabase CLI command runs through it:
 
 ```bash
-npm install
+deno task supabase --version
+deno task supabase status
 ```
 
 ## Local Supabase
 
 ```bash
 # Start local Supabase (reads credentials from .env)
-npm run supabase:start:env
+deno task supabase:start:env
 
 # Stop local Supabase
-npm run supabase:stop
+deno task supabase:stop
 
 # Reset DB and re-run all migrations from scratch
-npm run supabase:db:reset
+deno task supabase:db:reset
 
 # Apply pending migrations without a full reset
-npm run supabase:db:migrate
+deno task supabase:db:migrate
 
 # Generate TypeScript types from the live schema — run after any PG change
-npm run supabase:gen:types
+deno task supabase:gen:types
 ```
 
 ### Test data
 
 ```bash
 # Seed three fake users into Supabase Auth
-npm run supabase:db:addfakeusers
+deno task supabase:db:addfakeusers
 
 # Remove those fake users
-npm run supabase:db:deletefakeusers
+deno task supabase:db:deletefakeusers
 ```
 
 ## Testing (pgTAP)
@@ -59,8 +63,8 @@ and always runs first (pg_prove discovers files recursively and runs them in
 alphabetical order, and `000_setup.sql` sorts before every concern directory).
 
 ```bash
-# Local Supabase must already be running (npm run supabase:start:env)
-npm run supabase:test:db
+# Local Supabase must already be running (deno task supabase:start:env)
+deno task supabase:test:db
 ```
 
 Each test file wraps its assertions in `begin; ... rollback;` so behavioral
@@ -83,12 +87,12 @@ Migrations in `supabase/migrations/` are generated output; never hand-edit them
 to add schema logic.
 
 1. Edit the relevant file in `supabase/schemas/`
-2. Run the temp diff command — it auto-bumps the patch version in
-   `package.json`, generates the migration, restarts Supabase, and regenerates
-   types in one step:
+2. Create the new fsm_core version — the upgrade script, the full scripts and
+   regenerated types in one step (it restarts the local Supabase):
    ```bash
-   npm run supabase:restart:with:diff:withUpgradeScript:temp
+   deno task generateBothPgextAndFullsqlscript patch   # or minor / major
    ```
 
-> Use this for iterative dev work. For a deliberate release bump (minor/major),
-> see [release.md](./release.md).
+> Every schema change is a new version. See [release.md](./release.md) and
+> [`docs/schema-change-propagation.md`](../../../../docs/schema-change-propagation.md)
+> §B for what the diff misses.

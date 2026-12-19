@@ -15,13 +15,13 @@ ecosystems.
 `proto` pins every language runtime to an exact version, ensuring all
 contributors and CI use identical toolchains across the three ecosystems.
 
-| Tool                                                  | Purpose                                          | Pinned in                                                   |
-| ----------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------- |
-| [**proto**](https://moonrepo.dev/docs/proto/overview) | Pins language/runtime versions                   | Root `.prototools` (packages inherit; may override)         |
-| **Deno** `2.9.7`                                      | Primary runtime — API server, compiler, worker   | Root `.prototools`                                          |
-| **Node** `26.13.1`                                    | Supabase CLI tooling, npm publish, proto-codegen | Root `.prototools`                                          |
-| **npm** `11.21.3`                                     | npm staged publishing via OIDC (needs ≥ 11.21)   | Root `.prototools` (not Node's bundled npm)                 |
-| **Rust** `1.99.1`                                     | PostgreSQL extension                             | Root `rust-toolchain.toml` (proto delegates Rust to rustup) |
+| Tool                                                  | Purpose                                        | Pinned in                                                   |
+| ----------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------- |
+| [**proto**](https://moonrepo.dev/docs/proto/overview) | Pins language/runtime versions                 | Root `.prototools` (packages inherit; may override)         |
+| **Deno** `2.9.7`                                      | Primary runtime — API server, compiler, worker | Root `.prototools`                                          |
+| **Node** `26.13.1`                                    | npm publish, proto-codegen                     | Root `.prototools`                                          |
+| **npm** `11.21.3`                                     | npm staged publishing via OIDC (needs ≥ 11.21) | Root `.prototools` (not Node's bundled npm)                 |
+| **Rust** `1.99.1`                                     | PostgreSQL extension                           | Root `rust-toolchain.toml` (proto delegates Rust to rustup) |
 
 > Run `proto use` to install the pinned versions. CI (`prek.yml`, `ci.yml`)
 > installs from the same files via `moonrepo/setup-toolchain` and a bare
@@ -37,7 +37,6 @@ tool, manifest, and lockfile apply to each part of the repo.
 | Ecosystem    | Tool                            | Manifest / lockfile                      | Location                                   |
 | ------------ | ------------------------------- | ---------------------------------------- | ------------------------------------------ |
 | Deno / TS    | **Deno** (JSR + npm specifiers) | `deno.json` + `deno.lock`                | repo root (workspace of 8 members)         |
-| Node         | **npm**                         | `package.json` + `package-lock.json`     | `packages/database-src`                    |
 | Rust         | **Cargo**                       | `Cargo.toml` + `Cargo.lock`              | `packages/database-src-extension/fsm_core` |
 | PG extension | **pgrx** `=0.18.1`              | pinned in `Cargo.toml`, tied to PG major | `packages/database-src-extension/fsm_core` |
 
@@ -121,15 +120,14 @@ in CI via `j178/prek-action@v2` (`.github/workflows/gitleaks.yml`).
 These tools manage the local PostgreSQL/Supabase stack, the custom `fsm_core`
 Rust extension, and helper scripts for database migrations and seed data.
 
-| Tool                                                               | Purpose                                                    | Where                                      |
-| ------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------ |
-| [**Supabase CLI**](https://supabase.com/docs/reference/cli) `2.19` | Local Postgres/Supabase stack, migrations, type generation | `packages/database-src`                    |
-| **Docker**                                                         | Container backend for the local Supabase stack             | required by Supabase CLI                   |
-| [**pgrx**](https://github.com/pgcentralfoundation/pgrx)            | Rust framework for building the PG extension               | `packages/database-src-extension/fsm_core` |
-| **pgmq**                                                           | PostgreSQL message queue (worker execution model)          | PG extension / migrations                  |
-| **ltree**                                                          | PostgreSQL tree type (state hierarchy)                     | PG extension / migrations                  |
-| **tsx**                                                            | Runs TypeScript helper scripts (versioning, fake users)    | `packages/database-src` npm scripts        |
-| **dotenv / dotenv-cli**                                            | Loads `.env` into Node scripts                             | `packages/database-src`                    |
+| Tool                                                                  | Purpose                                                                                                                                              | Where                                      |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| [**Supabase CLI**](https://supabase.com/docs/reference/cli) `2.114.0` | Local Postgres/Supabase stack, migrations, type generation; run through Deno (`deno task supabase …`), pinned in `scripts/supabase-cli.ts` (ADR-003) | `packages/database-src`                    |
+| **Docker**                                                            | Container backend for the local Supabase stack                                                                                                       | required by Supabase CLI                   |
+| [**pgrx**](https://github.com/pgcentralfoundation/pgrx)               | Rust framework for building the PG extension                                                                                                         | `packages/database-src-extension/fsm_core` |
+| **pgmq**                                                              | PostgreSQL message queue (worker execution model)                                                                                                    | PG extension / migrations                  |
+| **ltree**                                                             | PostgreSQL tree type (state hierarchy)                                                                                                               | PG extension / migrations                  |
+| **dotenv**                                                            | Loads `.env` in the release and fake-user scripts (deno tasks use `--env-file`)                                                                      | `packages/database-src`                    |
 
 ---
 
@@ -185,7 +183,7 @@ them to npm, and attach the CycloneDX SBOM to GitHub Releases.
 
 > Releases are tag-driven (`compiler-v*`, `cli-v*`, `ctl-v*`, `db-v*`,
 > `sync-worker-v*`, `async-worker-gateway-v*`, `async-worker-sdk-v*`). Package
-> versions for `packages/database-src` are computed by `tsx` scripts
+> versions for `packages/database-src` are computed by its Deno scripts
 > (`get-next-pkg-version.ts`).
 
 ### npm releases: trusted publishing + staged approval (#719)

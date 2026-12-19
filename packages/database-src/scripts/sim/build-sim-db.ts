@@ -28,7 +28,7 @@
 // Usage (from packages/database-src, local Supabase running):
 //   deno task sim:db:build                  # DATABASE_URL from ../../.env
 //   deno task sim:db:build --db-url=postgresql://…
-// It changes the target database; `npm run supabase:db:reset` undoes it. A
+// It changes the target database; `deno task supabase:db:reset` undoes it. A
 // non-local host is refused unless --allow-remote is passed: unscheduling the
 // cron job on a real deployment would stop instances being scheduled.
 
@@ -219,7 +219,7 @@ async function main() {
     console.log(
       `  cron jobs unscheduled:    ${report.cronJobs.join(", ") || "none"}`,
     );
-    console.log("Undo with `npm run supabase:db:reset`.");
+    console.log("Undo with `deno task supabase:db:reset`.");
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;

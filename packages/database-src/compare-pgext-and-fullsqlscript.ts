@@ -67,7 +67,7 @@ if (missing.length > 0) {
   console.error(
     `Missing: ${
       missing.join(", ")
-    }\nBuild the release first:\n  npm run buildBothPgextAndFullsqlscript -- --version ${version}\n(it needs all-output/fsm_core--${version}.sql and all-output-with-prerequisite-check/fsm_core--${version}.sql; create those with npm run generateBothPgextAndFullsqlscript).`,
+    }\nBuild the release first:\n  deno task buildBothPgextAndFullsqlscript --version ${version}\n(it needs all-output/fsm_core--${version}.sql and all-output-with-prerequisite-check/fsm_core--${version}.sql; create those with deno task generateBothPgextAndFullsqlscript).`,
   );
   Deno.exit(1);
 }

@@ -63,5 +63,5 @@ for the full mapping table.
 After any PostgreSQL schema change, regenerate `database.types.ts`:
 
 ```bash
-cd packages/database-src && npm run supabase:gen:types
+cd packages/database-src && deno task supabase:gen:types
 ```

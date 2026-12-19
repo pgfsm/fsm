@@ -1,54 +1,26 @@
 # Release Workflow
 
-## Creating a versioned release migration
+## Versions
 
-The filename is computed by `get-next-pkg-version.ts`, which compares the
-current `package.json` version against the highest version already recorded in
-`supabase/migrations/`.
-
-### Check current state
+fsm_core's version is the highest one in `supabase/migrations/`
+(`<ts>_fsm_core--<from>--<to>.sql`), the one `fsm_core.version()` returns once
+applied. A new version is that plus a semver bump.
 
 ```bash
 # Print the highest version found in supabase/migrations/
-npm run getExistingHighestVersion
+deno task getExistingHighestVersion
 
-# Print the filename that would be generated next (dry-run, no files written)
-npm run getNextVersion
+# Print the upgrade script name a bump would create (dry run, no files written)
+deno task getNextVersion patch   # or minor / major; e.g. fsm_core--1.8.0--1.8.1
 ```
 
-`getNextVersion` exits non-zero with a clear error if:
-
-- `package.json` version already matches the highest migration version (no-op —
-  update the version first)
-- `package.json` version is lower than the highest migration version (version
-  went backwards)
-
-### Run the release
-
-Update `package.json` to the intended new version, then:
-
-```bash
-# Generate migration diff, restart Supabase, regenerate types
-npm run supabase:restart:with:diff:withUpgradeScript
-```
-
-**First run** (no existing `fsm_core--<version>.sql` in migrations): creates
-`fsm_core--<version>.sql`.
-
-**Subsequent runs**: creates `fsm_core--<old>--<new>.sql` as an upgrade diff
-where `<old>` is the current highest migration version and `<new>` is the
-`package.json` version.
-
-For a quick patch bump without manually editing `package.json`:
-
-```bash
-npm run supabase:restart:with:diff:withUpgradeScript:temp
-```
+`deno task generateBothPgextAndFullsqlscript <bump>` creates the version (below
+and in [CLAUDE.md](../../CLAUDE.md#commands)).
 
 ## Releasing fsm_core (SPEC-016)
 
 1. Generate the version locally:
-   `npm run generateBothPgextAndFullsqlscript -- patch` (or minor / major).
+   `deno task generateBothPgextAndFullsqlscript patch` (or minor / major).
 2. Fix up the new upgrade script by hand (roles and grants; the
    `SELECT fsm_core.require_version('<from>');` first line is added for you; see
    [CLAUDE.md](../../CLAUDE.md#install-artifacts-and-versions-spec-016)).
@@ -73,8 +45,8 @@ before it passed:
 ## Building the PGXN package
 
 ```bash
-npm run generateBothPgextAndFullsqlscript -- patch          # create the new version (or minor / major)
-npm run buildBothPgextAndFullsqlscript -- --version 1.2.1   # build it
+deno task generateBothPgextAndFullsqlscript patch          # create the new version (or minor / major)
+deno task buildBothPgextAndFullsqlscript --version 1.2.1   # build it
 ```
 
 Generating runs `supabase-restart-with-diff.ts <bump>` (the upgrade script; it
@@ -127,5 +99,5 @@ The chain starts at the **1.2.0 baseline** (#697): the unreleased 1.0.0 → 2.3.
 chain was squashed into one full-schema migration, a copy of
 `all-output/fsm_core--1.2.0.sql` dumped from a database built by the old chain.
 The version went down, so there is no upgrade path from a 2.x database: reset it
-(`npm run supabase:db:reset`) or reinstall. The old files are in git history
+(`deno task supabase:db:reset`) or reinstall. The old files are in git history
 before #697.
