@@ -11,7 +11,10 @@ export {
   type SyncOperationType,
 } from "./operations.ts";
 export {
+  createInstanceWorker,
   INSTANCE_QUEUE_VISIBILITY_TIMEOUT_S,
+  type InstanceWorker,
+  type InstanceWorkerStep,
   startFSMWorker,
   startFSMWorkerWithDBLock,
 } from "./fsmworker.ts";
