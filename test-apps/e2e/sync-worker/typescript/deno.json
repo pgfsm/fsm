@@ -5,7 +5,7 @@
   "imports": {
     "@pgfsm/sync-worker-sdk": "npm:@pgfsm/sync-worker-sdk@^0.1.0",
     "@pgfsm/sync-worker": "npm:@pgfsm/sync-worker@^0.8.0",
-    "@pgfsm/logging": "npm:@pgfsm/logging@^0.1.0",
+    "@pgfsm/logging": "npm:@pgfsm/logging@^0.2.0",
     "@logtape/logtape": "npm:@logtape/logtape@^2.2",
     "dotenv": "npm:dotenv@^16.5.0"
   },
