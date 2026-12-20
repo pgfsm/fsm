@@ -92,6 +92,8 @@ deno task release:compare <v> --pg 16  # Docker: plain-SQL install = CREATE EXTE
 
 ## Reference
 
+- [Architecture diagrams](../../docs/architecture/README.md): macrostep,
+  instance lifecycle and dispatch, sync worker lease, async operations
 - [PG→TS function mapping](./docs/reference/pg-ts-function-mapping.md)
 - [Release workflow & migration naming](./docs/guides/release.md)
 - [Development setup](./docs/guides/development.md)

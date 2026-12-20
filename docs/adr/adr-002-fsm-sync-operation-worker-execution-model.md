@@ -614,3 +614,42 @@ The production dispatch path is:
 ```
 fsmctl / HTTP API  →  fsm_dispatch_queue  →  fsmscheduler  →  fsmlet
 ```
+
+---
+
+## Amendment (2026-12-19): pg_cron scheduler and ownership lease (SPEC-003, SPEC-020)
+
+Two specs changed Stage 3 after it was written. Stage 3's model (a scheduler
+routes each instance to an fsmlet, which runs it) is unchanged; the diagrams and
+tables above show it as first built. Current diagrams, checked against the SQL,
+are in [`docs/architecture/`](../architecture/README.md).
+
+- **The scheduler is a pg_cron job, not a process
+  ([SPEC-003](../specs/spec-003-pgcron-fsm-scheduler.md)).** The
+  `fsm_schedule_all_pending` job calls `fsm_core.schedule_all_pending()` every 5
+  s: it puts the scheduled entries of fsmlets with a stale heartbeat back to
+  `pending` (`unassign_scheduled_for_stale_fsmlets`), runs the orphan sweep,
+  then drains `schedule_next_pending`. The `fsmscheduler` process survives as
+  `pgfsmctl scheduler run`, a fallback that LISTENs on `fsm_scheduler_work`. The
+  "eliminate the application-level fsmscheduler" TODO above is done this way, by
+  a timer in the database rather than inside `enqueue_fsm_dispatch_v2`.
+- **Table names.** `fsm_dispatch_queue` is
+  `fsm_core.fsm_instance_and_fsm_workerlet`, and `fsm_daemon_node` is
+  `fsm_core.fsm_workerlet`. A clean shutdown calls `deregister_fsmlet`, which
+  also hands the fsmlet's unclaimed entries back to `pending`.
+- **The worker holds a lease, not a lock
+  ([SPEC-020](../specs/spec-020-instance-ownership-lease.md), #812, #813).**
+  `startFSMWorkerWithDBLock` still names the entry point, but
+  `lock_fsm_instance` now takes a lease (60 s by default) and returns an epoch.
+  Every read, renewal, archive and unlock carries the epoch, and one that
+  doesn't match changes nothing (fencing). A worker renews at checkpoints and
+  gives up before its lease ends; a stop moves the epoch on.
+- **Crashed workers' instances are recovered.** "Its pending dispatch entries
+  remain in the table" (under "Liveness is monitored") held only for unclaimed
+  entries: a claim deletes the entry, so an instance whose worker died had
+  nothing left to dispatch it. `sweep_orphaned_fsm_instances` (run by the
+  pg_cron job) now dispatches every active instance with no valid lease, no open
+  entry and work waiting, and the next owner's `lock_fsm_instance` makes the
+  messages the dead worker had read visible again.
+
+SPEC-020 graduates to its own ADR once its last milestone (#814) lands.
