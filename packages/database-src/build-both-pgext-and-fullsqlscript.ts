@@ -2,13 +2,13 @@
 // files already exist. A pure build step: it never creates a version, touches
 // Supabase or writes migrations.
 //
-//   deno task buildBothPgextAndFullsqlscript --version 2.3.2
+//   deno task release:build --version 2.3.2
 //
 // To create a new version first, generate it, review the new upgrade script,
 // then build:
 //
-//   deno task generateBothPgextAndFullsqlscript patch   # prints the version
-//   deno task buildBothPgextAndFullsqlscript --version <that version>
+//   deno task version:new patch   # prints the version
+//   deno task release:build --version <that version>
 //
 // CI's install test and the release call it the same way. It:
 //
@@ -58,7 +58,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: --version <x.y.z> (to create a new version first: deno task generateBothPgextAndFullsqlscript patch|minor|major)";
+  "Usage: --version <x.y.z> (to create a new version first: deno task version:new patch|minor|major)";
 
 let args: { version?: string };
 let positionals: string[];

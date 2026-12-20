@@ -13,7 +13,7 @@ import {
 } from "./scripts/supabase-cli.ts";
 
 // Creates the upgrade script for the next fsm_core version. The first step of
-// `deno task generateBothPgextAndFullsqlscript <bump>`, which then dumps the
+// `deno task version:new <bump>`, which then dumps the
 // full scripts.
 //
 // Invoke directly from a terminal, from any cwd:
@@ -21,7 +21,7 @@ import {
 // or:
 //   deno run --allow-all supabase-restart-with-diff.ts [incrementType]
 // or:
-//   deno task restart-with-diff [incrementType]
+//   deno task version:diff [incrementType]
 //
 // incrementType is a semver release type (patch|minor|major|...), same as
 // `get-next-pkg-version.ts`'s CLI arg — defaults to "patch" if omitted.

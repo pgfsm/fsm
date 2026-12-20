@@ -8,8 +8,8 @@ conventions and session protocol live in the root `CLAUDE.md` / `AGENTS.md`.
 Every change under `supabase/schemas/` is a new fsm_core version, shipped as an
 upgrade script in `supabase/migrations/` **and** its full scripts in
 `all-output/` and `all-output-with-prerequisite-check/`, committed together.
-Create all three with `deno task generateBothPgextAndFullsqlscript <bump>`; the
-full steps, including what the diff misses, are in
+Create all three with `deno task version:new <bump>`; the full steps, including
+what the diff misses, are in
 [`docs/schema-change-propagation.md`](../../docs/schema-change-propagation.md)
 §B.
 
@@ -18,34 +18,34 @@ Every command is a deno task; `deno task` lists them all, each with a
 description.
 
 ```bash
-deno task supabase:start            # start local Supabase (every service)
-deno task supabase:start:db         # start Postgres only (what CI runs)
-deno task supabase:db:reset         # reset and re-run all migrations
-deno task supabase:gen:types        # regenerate TypeScript types
-deno task supabase:test:db          # pgTAP tests in supabase/tests/ (CI runs this)
-deno task supabase <args…>          # any other Supabase CLI command, pinned
+deno task supabase:start      # start local Supabase (every service)
+deno task supabase:start:db   # start Postgres only (what CI runs)
+deno task supabase:db:reset   # reset and re-run all migrations
+deno task supabase:gen:types  # regenerate TypeScript types
+deno task supabase:test:db    # pgTAP tests in supabase/tests/ (CI runs this)
+deno task supabase <args…>    # any other Supabase CLI command, pinned
 
 # a new fsm_core version (upgrade script + full scripts) — pick the bump:
-deno task generateBothPgextAndFullsqlscript patch   # or minor / major
+deno task version:new patch   # or minor / major
 
-# before a PR: type-check every script, the Deno tests, check:version
-deno task verify                    # (or one at a time: check / test / check:version)
-deno task test:db                   # the Deno tests incl. DB-backed ones (../../.env's DATABASE_URL)
+# before a PR: type-check every script, the Deno tests, version:check
+deno task verify   # (or one at a time: check / test / version:check)
+deno task test:db  # the Deno tests incl. DB-backed ones (../../.env's DATABASE_URL)
 
 # after a change to fsm.machine.schema.v3.json: both of the next two
 deno task generate:schema
-deno task generate:fsm-types        # fsm-compiler-ts's FsmMachineJson type
-deno task generate:pg-types         # the Postgres ENUM types and fsm_json_schema()
+deno task generate:fsm-types  # fsm-compiler-ts's FsmMachineJson type
+deno task generate:pg-types   # the Postgres ENUM types and fsm_json_schema()
 ```
 
-`generateBothPgextAndFullsqlscript` runs two steps, which can also be run on
-their own. The first is the Deno flow, which writes the upgrade script and also
-sets `fsm_core.version()` (in `schemas/10_ext_helper/…_fsm_core_version.sql`) to
-the new version before diffing:
+`version:new` runs two steps, which can also be run on their own. The first is
+the Deno flow, which writes the upgrade script and also sets
+`fsm_core.version()` (in `schemas/10_ext_helper/…_fsm_core_version.sql`) to the
+new version before diffing:
 
 ```bash
-deno task restart-with-diff patch   # or minor / major
-deno task restart-with-diff patch --enable_all_supabase_service
+deno task version:diff patch   # or minor / major
+deno task version:diff patch --enable_all_supabase_service
 ```
 
 By default it restarts **only Postgres** (`supabase start -x …`, the
@@ -63,7 +63,7 @@ parts (roles, grants; see Access control). The full scripts come from the second
 step, `supabase-dump-for-full-version.ts`, not the diff.
 
 `supabase-dump-for-full-version.ts [patch|minor|major] [--db-url <url>]` (or
-`--version <x.y.z>`; `deno task dump:full --version <v>`) writes
+`--version <x.y.z>`; `deno task version:dump --version <v>`) writes
 `all-output/fsm_core--<v>.sql` from two dumps of the local Supabase (or
 `--db-url`; never `--remote`): `--role-only` and
 `--schema fsm_core --keep-comments`. It keeps only `fsm_*` roles, each created
@@ -125,7 +125,7 @@ fsm_core ships as SQL, generated per version (see "PGXN release build" below): a
 plain-SQL install (`all-output-with-prerequisite-check/fsm_core--<v>.sql`, a
 prerequisites block then the full script) and the PGXN extension zip (the full
 script `all-output/fsm_core--<v>.sql` plus every upgrade script).
-`deno task compare:pgext <v> [--pg 16]` (`compare-pgext-and-fullsqlscript.ts`)
+`deno task release:compare <v> [--pg 16]` (`compare-pgext-and-fullsqlscript.ts`)
 checks in Docker (`install-test/`: stock Postgres + pg_cron + pgmq) that the
 plain-SQL install, run as a non-superuser that owns the database, and
 `CREATE EXTENSION` give the same fsm_core
@@ -152,7 +152,7 @@ path to it: `deno task supabase:db:reset`.
   the literal in `schemas/10_ext_helper/20261103120000_fsm_core_version.sql`
   before diffing, and the diff carries it.
 
-`scripts/check-fsm-core-version.ts` checks both (`deno task check:version`). Its
+`scripts/check-fsm-core-version.ts` checks both (`deno task version:check`). Its
 prek hook is disabled for now and CI doesn't run it (a TODO in `prek.toml`). The
 API, fsmlet and gateway refuse to start on an fsm_core below
 `FSM_CORE_MIN_VERSION` (`@pgfsm/db`), or of a later major version.
@@ -244,9 +244,9 @@ virtual time it never returns; nothing calls it, and the simulator mustn't.
 ## PGXN release build (`build-both-pgext-and-fullsqlscript.ts`)
 
 ```bash
-deno task generateBothPgextAndFullsqlscript patch         # 1. create the version (or minor / major)
-deno task buildBothPgextAndFullsqlscript --version 1.2.1  # 2. build it
-deno task compare:pgext 1.2.1 [--pg 16] [--keep]          # 3. compare
+deno task version:new patch                         # 1. create the version (or minor / major)
+deno task release:build --version 1.2.1             # 2. build it
+deno task release:compare 1.2.1 [--pg 16] [--keep]  # 3. compare
 ```
 
 **Comparing** (`compare-pgext-and-fullsqlscript.ts <v>`) checks the two forms in

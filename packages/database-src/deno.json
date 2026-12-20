@@ -51,45 +51,37 @@
       "description": "Regenerate generated/database.types.ts from the local database",
       "command": "mkdir -p generated && deno run --allow-all scripts/supabase-cli.ts gen types typescript --local --schema public,fsm_core,pgmq > generated/database.types.ts"
     },
-    "supabase:db:addfakeusers": {
-      "description": "Seed three fake users into Supabase Auth",
-      "command": "deno run --allow-net --allow-env --allow-read create-fake-user.ts"
+    "version:new": {
+      "description": "Create a new fsm_core version (upgrade script + full scripts + types): deno task version:new patch|minor|major",
+      "command": "deno run --allow-all generate-both-pgext-and-fullsqlscript.ts"
     },
-    "supabase:db:deletefakeusers": {
-      "description": "Remove the fake users",
-      "command": "deno run --allow-net --allow-env --allow-read delete-fake-user.ts"
+    "version:diff": {
+      "description": "Step 1 of version:new on its own: the upgrade script and regenerated types (restarts and wipes the local Supabase): deno task version:diff patch",
+      "command": "deno run --allow-all supabase-restart-with-diff.ts"
     },
-    "getExistingHighestVersion": {
+    "version:dump": {
+      "description": "Step 2 of version:new on its own: the full scripts in all-output*/ from the local database: deno task version:dump --version <v>",
+      "command": "deno run --allow-all supabase-dump-for-full-version.ts"
+    },
+    "version:current": {
       "description": "Print fsm_core's current version (the highest in supabase/migrations/)",
       "command": "deno run --allow-read get-existing-highest-pkg-version.ts fsm_core"
     },
-    "getNextVersion": {
-      "description": "Print the upgrade script a bump would create (dry run): deno task getNextVersion patch",
+    "version:next": {
+      "description": "Print the upgrade script a bump would create (dry run): deno task version:next patch",
       "command": "deno run --allow-read get-next-pkg-version.ts"
     },
-    "restart-with-diff": {
-      "description": "Step 1 of a new version only: the upgrade script and regenerated types (restarts and wipes the local Supabase)",
-      "command": "deno run --allow-all supabase-restart-with-diff.ts"
-    },
-    "dump:full": {
-      "description": "Step 2 of a new version only: the full scripts in all-output*/ from the local database: deno task dump:full --version <v>",
-      "command": "deno run --allow-all supabase-dump-for-full-version.ts"
-    },
-    "generateBothPgextAndFullsqlscript": {
-      "description": "Create a new fsm_core version (upgrade script + full scripts + types): deno task generateBothPgextAndFullsqlscript patch|minor|major",
-      "command": "deno run --allow-all generate-both-pgext-and-fullsqlscript.ts"
-    },
-    "buildBothPgextAndFullsqlscript": {
-      "description": "Build the PGXN zip and full-release/full-release-<v>/: deno task buildBothPgextAndFullsqlscript --version <v>",
-      "command": "deno run --allow-all build-both-pgext-and-fullsqlscript.ts"
-    },
-    "compare:pgext": {
-      "description": "Docker: check the plain-SQL install and CREATE EXTENSION give the same fsm_core: deno task compare:pgext <v> [--pg 16]",
-      "command": "deno run --allow-all compare-pgext-and-fullsqlscript.ts"
-    },
-    "check:version": {
+    "version:check": {
       "description": "Check fsm_core.version() and require_version() match the migration chain",
       "command": "deno run --allow-read scripts/check-fsm-core-version.ts"
+    },
+    "release:build": {
+      "description": "Build the PGXN zip and full-release/full-release-<v>/: deno task release:build --version <v>",
+      "command": "deno run --allow-all build-both-pgext-and-fullsqlscript.ts"
+    },
+    "release:compare": {
+      "description": "Docker: check the plain-SQL install and CREATE EXTENSION give the same fsm_core: deno task release:compare <v> [--pg 16]",
+      "command": "deno run --allow-all compare-pgext-and-fullsqlscript.ts"
     },
     "check": {
       "description": "Type-check every script in this package",
@@ -104,8 +96,8 @@
       "command": "deno test --allow-all --env-file=../../.env scripts/"
     },
     "verify": {
-      "description": "Before a PR: check, test and check:version",
-      "command": "deno task check && deno task test && deno task check:version"
+      "description": "Before a PR: check, test and version:check",
+      "command": "deno task check && deno task test && deno task version:check"
     },
     "generate:fsm-types": {
       "description": "Regenerate generated/fsm-machine-schema.types.ts from fsm.machine.schema.v3.json",
@@ -118,6 +110,14 @@
     "generate:schema": {
       "description": "After a change to fsm.machine.schema.v3.json: generate:fsm-types and generate:pg-types",
       "command": "deno task generate:fsm-types && deno task generate:pg-types"
+    },
+    "auth:fakeusers:add": {
+      "description": "Seed three fake users into Supabase Auth",
+      "command": "deno run --allow-net --allow-env --allow-read create-fake-user.ts"
+    },
+    "auth:fakeusers:delete": {
+      "description": "Remove the fake users",
+      "command": "deno run --allow-net --allow-env --allow-read delete-fake-user.ts"
     },
     "stress": {
       "description": "Concurrent load against fsm_core (docs/guides/stress-testing.md): deno task stress --scenario=creation",

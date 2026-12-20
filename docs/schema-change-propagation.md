@@ -49,7 +49,7 @@ package's own `CLAUDE.md` for the exact commands.
    all of it:
 
    ```bash
-   deno task generateBothPgextAndFullsqlscript <patch|minor|major>
+   deno task version:new <patch|minor|major>
    ```
 
    It runs `supabase-restart-with-diff.ts <bump>` (restarts the local Supabase,
@@ -60,11 +60,10 @@ package's own `CLAUDE.md` for the exact commands.
    Pick the bump by compatibility: a new or changed function that older callers
    can still use is `minor`; a removed or incompatible one is `major`.
 
-   **Already ran only the diff?** If you ran
-   `deno task restart-with-diff <bump>` (`supabase-restart-with-diff.ts`) on its
-   own, don't run the combined script afterwards: it would create _another_
-   version. Dump the full scripts for the version you just created instead:
-   `deno task dump:full --version <to>`.
+   **Already ran only the diff?** If you ran `deno task version:diff <bump>`
+   (`supabase-restart-with-diff.ts`) on its own, don't run the combined script
+   afterwards: it would create _another_ version. Dump the full scripts for the
+   version you just created instead: `deno task version:dump --version <to>`.
 
    **The diff doesn't capture everything.** Add by hand to the upgrade script
    (see `packages/database-src/CLAUDE.md`'s Access control section): role
@@ -77,11 +76,11 @@ package's own `CLAUDE.md` for the exact commands.
    they match.
 
    **Before the PR:** `deno task supabase:test:db` (pgTAP), `deno task verify`
-   (type-check, the package's Deno tests, `check:version`), and optionally the
+   (type-check, the package's Deno tests, `version:check`), and optionally the
    release check that the plain-SQL install and `CREATE EXTENSION` agree:
-   `deno task buildBothPgextAndFullsqlscript --version <to>`, then
-   `deno task compare:pgext <to>` (Docker; the build output in `pgxn-dist/` and
-   `full-release/` is gitignored).
+   `deno task release:build --version <to>`, then
+   `deno task release:compare <to>` (Docker; the build output in `pgxn-dist/`
+   and `full-release/` is gitignored).
 
    **Shared-service caveat**: only one worktree can run local Supabase at a time
    — coordinate before running this (see `AGENTS.md`'s worktree note). The
