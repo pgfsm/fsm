@@ -232,6 +232,10 @@ virtual time it never returns; nothing calls it, and the simulator mustn't.
 - `docs/adr/`: ADR-001 (no RLS in fsm_core), ADR-002 (Node + npm with a pinned
   `supabase` CLI; superseded), ADR-003 (Deno only, the CLI pinned in
   `scripts/supabase-cli.ts`).
+- The repo-wide [`docs/architecture/`](../../docs/architecture/README.md) has
+  mermaid diagrams of how this schema runs (macrostep, instance lifecycle and
+  dispatch, sync worker lease, async operations). Update them when a change
+  moves a step they show.
 - `docs/reference/`: the PG→TS mapping and the v1 function lists.
 - `scripts/migration-chain.ts` reads the upgrade chain for
   `check-fsm-core-version.ts`; `scripts/install-test-docker.ts` holds the Docker

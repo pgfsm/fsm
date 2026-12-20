@@ -75,7 +75,37 @@ to the **activity tier**, and the specific decision on how compiled-language
 
 ---
 
-## Architecture (as of 2026-07-22)
+## Architecture (current)
+
+The Activity Gateway (`@pgfsm/async-worker-gateway`) replaced the v1 scheduler
+and workerlets
+([Revision, 2026-07-26](#revision-2026-07-26-compiled-language-actors-via-activity-gateway);
+[SPEC-007 amendment](#amendment-2026-11-02-kubernetes-deploy-target-spec-007)).
+There is no activity-tier scheduler: the gateway pulls work from one pgmq queue
+per actor, as much as its connected workers have room for, and holds the tier's
+only pg Pool. Workers, in any language, connect to the gateway and have no
+database settings.
+
+```mermaid
+flowchart TD
+    IW["Instance worker (fsmlet)<br/>archive_event_from_fsm_type_worker_v2"] -- "state entered has an invoke:<br/>start_invoked_async_operation_v2" --> Q[("pgmq queue per actor<br/>(fsm, version, operation, version, language)")]
+    G["Activity Gateway<br/>(pg Pool, poll loop)"] -- "claim_pending_async_operation_events_with_capacity_v2<br/>(qty = free slots, vt ≥ invoke timeout)" --> Q
+    SW["SDK workers: TS, Python, Rust, Go<br/>(no DB connection)"] -- "register actors, max_concurrency<br/>(gRPC: Unix socket or TCP + TLS)" --> G
+    G -- "invoke / cancel" --> SW
+    G -- "finish_async_operation_event_v2<br/>(pgmq.archive decides: result or cancel)" --> PQ[("parent instance's queue:<br/>xstate.done.actor / xstate.error.actor")]
+    PQ --> IW
+    IW -. "invoking state exits:<br/>stop_invoked_async_operation_v2" .-> C["cancel wins → NOTIFY<br/>fsm_async_operation_cancel"]
+    C -. "LISTEN, or sweep with<br/>async_operation_messages_not_queued_v2" .-> G
+```
+
+The full sequences, for the invoke and result, the cancel on state exit
+(SPEC-011, SPEC-012) and redelivery, are in
+[`docs/architecture/async-operation-execution.md`](../architecture/async-operation-execution.md).
+
+### Superseded: the v1 scheduler + workerlet model (as of 2026-07-22)
+
+Kept for the record; none of it runs today. The decision below was made against
+it.
 
 The activity tier mirrors ADR-002's Stage 3 orchestrator-tier model — a
 Kubernetes-style scheduler + node-agent split, applied a second time:
@@ -125,7 +155,7 @@ create_async_op_queue_and_send_event_from_fsm_instance_id_v2()
 back onto the instance's fsm queue → fsmlet resumes the FSM instance
 ```
 
-### Activity tier detail: `asyncOperationScheduler` + `asyncOperationWorkerlet`
+#### Activity tier detail: `asyncOperationScheduler` + `asyncOperationWorkerlet`
 
 - `asyncOperationScheduler.ts` doc comment: "Async-operation scheduler —
   control-plane routing process (kube-scheduler equivalent) for async-operation
@@ -170,13 +200,14 @@ compiled-language actors are dispatched.
   a fallback only (`pgfsmctl scheduler run`, `@pgfsm/ctl` per SPEC-005); the
   primary scheduler is a `pg_cron` job inside PostgreSQL, which holds no
   application connection
-- `asyncOperationScheduler` (1 dedicated LISTEN connection, control plane)
 - Each `fsmlet` (1 pool + 1 dedicated LISTEN connection for
   `fsm_fsmlet_work_<id>`/`fsm_worker_stop`)
-- Each `asyncOperationWorkerlet` (1 pool + 1 dedicated LISTEN connection for
-  `async_op_workerlet_work_<id>`)
-- Each active **Python** promise-worker subprocess (1 `psycopg2` connection,
-  scales with active queues — an accepted stopgap, not the target state)
+- Each **Activity Gateway** replica (`@pgfsm/async-worker-gateway`): 1 pool,
+  plus 1 dedicated LISTEN connection for `fsm_async_operation_cancel` only when
+  it's given `--listen-db-url` (otherwise it sweeps for cancels through the
+  pool)
+- Each **async actor worker** (`@pgfsm/async-worker-sdk` and the Python, Rust
+  and Go SDKs): **0**. It talks only to its gateway
 - Each **sync-worker gateway** (`@pgfsm/sync-worker-gateway`, SPEC-018): an
   fsmlet, so the same as one (1 pool + 1 dedicated LISTEN connection)
 - Each **sync-operation executor** (`@pgfsm/sync-worker-sdk`,
@@ -184,9 +215,14 @@ compiled-language actors are dispatched.
   gets everything a handler needs over its gateway's Unix socket, so executors
   and sync languages add no connections
 
-Two schedulers + a LISTEN connection per fsmlet/workerlet node is a real, if
+A LISTEN connection per fsmlet (and per gateway that LISTENs) is a real, if
 small, addition to the connection budget — worth remembering when sizing the
 pooler below.
+
+v1 also had an `asyncOperationScheduler` (1 LISTEN connection), each
+`asyncOperationWorkerlet` (1 pool + 1 LISTEN connection) and each active Python
+promise-worker subprocess (1 `psycopg2` connection, per active queue); the
+gateway removed all three.
 
 ### Put a connection pooler in front of Postgres — non-negotiable at scale
 
