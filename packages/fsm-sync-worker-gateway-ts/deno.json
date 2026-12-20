@@ -15,7 +15,7 @@
     "pg": "npm:pg@^8.20.0",
     "@std/cli": "jsr:@std/cli@1",
     "dotenv": "npm:dotenv@^16.5.0",
-    "@deno/dnt": "jsr:@deno/dnt@^0.43.0"
+    "@deno/dnt": "jsr:@deno/dnt@^0.44.0"
   },
   "tasks": {
     "gateway": "deno run --allow-all src/cli/sync-worker-gateway.ts",
