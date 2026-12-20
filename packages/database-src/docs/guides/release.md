@@ -8,19 +8,19 @@ applied. A new version is that plus a semver bump.
 
 ```bash
 # Print the highest version found in supabase/migrations/
-deno task getExistingHighestVersion
+deno task version:current
 
 # Print the upgrade script name a bump would create (dry run, no files written)
-deno task getNextVersion patch   # or minor / major; e.g. fsm_core--1.8.0--1.8.1
+deno task version:next patch   # or minor / major; e.g. fsm_core--1.8.0--1.8.1
 ```
 
-`deno task generateBothPgextAndFullsqlscript <bump>` creates the version (below
-and in [CLAUDE.md](../../CLAUDE.md#commands)).
+`deno task version:new <bump>` creates the version (below and in
+[CLAUDE.md](../../CLAUDE.md#commands)).
 
 ## Releasing fsm_core (SPEC-016)
 
-1. Generate the version locally:
-   `deno task generateBothPgextAndFullsqlscript patch` (or minor / major).
+1. Generate the version locally: `deno task version:new patch` (or minor /
+   major).
 2. Fix up the new upgrade script by hand (roles and grants; the
    `SELECT fsm_core.require_version('<from>');` first line is added for you; see
    [CLAUDE.md](../../CLAUDE.md#install-artifacts-and-versions-spec-016)).
@@ -45,8 +45,8 @@ before it passed:
 ## Building the PGXN package
 
 ```bash
-deno task generateBothPgextAndFullsqlscript patch          # create the new version (or minor / major)
-deno task buildBothPgextAndFullsqlscript --version 1.2.1   # build it
+deno task version:new patch              # create the new version (or minor / major)
+deno task release:build --version 1.2.1  # build it
 ```
 
 Generating runs `supabase-restart-with-diff.ts <bump>` (the upgrade script; it

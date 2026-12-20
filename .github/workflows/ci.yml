@@ -702,8 +702,8 @@ jobs:
         working-directory: packages/database-src
         run: |
           set -euo pipefail
-          version=$(deno task getExistingHighestVersion)
-          deno task dump:full --version "$version"
+          version=$(deno task version:current)
+          deno task version:dump --version "$version"
           echo "file=$PWD/all-output-with-prerequisite-check/fsm_core--$version.sql" >>"$GITHUB_OUTPUT"
 
       # Frees port 54322 for the compose stack's database.

@@ -13,7 +13,7 @@ import {
 } from "./scripts/supabase-cli.ts";
 
 // Creates the upgrade script for the next fsm_core version. The first step of
-// `deno task generateBothPgextAndFullsqlscript <bump>`, which then dumps the
+// `deno task version:new <bump>`, which then dumps the
 // full scripts.
 //
 // Invoke directly from a terminal, from any cwd:
@@ -21,7 +21,7 @@ import {
 // or:
 //   deno run --allow-all supabase-restart-with-diff.ts [incrementType]
 // or:
-//   deno task restart-with-diff [incrementType]
+//   deno task version:diff [incrementType]
 //
 // incrementType is a semver release type (patch|minor|major|...), same as
 // `get-next-pkg-version.ts`'s CLI arg — defaults to "patch" if omitted.
@@ -336,7 +336,11 @@ async function restartWithDiffWithUpgradeScript(
 
 if (import.meta.main) {
   const usage =
-    "Usage: supabase-restart-with-diff.ts [patch|minor|major] [--enable_all_supabase_service[=true|false]]. It always writes the upgrade script; for the full scripts run supabase-dump-for-full-version.ts.";
+    "Usage: deno task version:diff [patch|minor|major] [--enable_all_supabase_service[=true|false]]. It always writes the upgrade script; for the full scripts run deno task version:dump.";
+  if (Deno.args.includes("--help") || Deno.args.includes("-h")) {
+    console.log(usage);
+    Deno.exit(0);
+  }
   let parsed: ReturnType<typeof parseEnableAllServices>;
   try {
     parsed = parseEnableAllServices(Deno.args);
@@ -345,6 +349,17 @@ if (import.meta.main) {
     Deno.exit(2);
   }
   const [incrementType = "patch", ...rest] = parsed.rest;
+  // Only these three, checked before anything is stopped or wiped: any other
+  // semver release type (prerelease, premajor, …) would make a 1.8.1-0, and an
+  // unknown flag would become the bump (#830).
+  if (!["patch", "minor", "major"].includes(incrementType)) {
+    console.error(
+      `${
+        incrementType.startsWith("-") ? "Unknown option" : "Unknown bump"
+      }: ${incrementType}. ${usage}`,
+    );
+    Deno.exit(2);
+  }
   // The full-ext and both targets are gone; "main" is still accepted.
   if (rest.length > 0 && !(rest.length === 1 && rest[0] === "main")) {
     console.error(`Unexpected argument(s): ${rest.join(" ")}. ${usage}`);

@@ -1,7 +1,7 @@
 // Generates a new fsm_core version's SQL (SPEC-016): the upgrade script and
 // the full scripts that build-both-pgext-and-fullsqlscript.ts then packages.
 //
-//   deno task generateBothPgextAndFullsqlscript patch|minor|major [--enable_all_supabase_service[=true|false]]
+//   deno task version:new patch|minor|major [--enable_all_supabase_service[=true|false]]
 //
 // --enable_all_supabase_service (default false) is passed to the restart
 // script: false starts only Postgres, which is all the diff and the dump need;
@@ -9,7 +9,7 @@
 //
 // Then review the new upgrade script (its require_version() line, roles,
 // grants) and package with
-//   deno task buildBothPgextAndFullsqlscript --version <the new version>
+//   deno task release:build --version <the new version>
 // In order:
 //
 // 1. the new version: the highest in supabase/migrations/ plus the bump
@@ -107,7 +107,7 @@ if (resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   try {
     const version = generateNewVersion(bump as Bump, enableAllServices);
     console.log(
-      `\nGenerated ${version}. Package it with: deno task buildBothPgextAndFullsqlscript --version ${version}`,
+      `\nGenerated ${version}. Package it with: deno task release:build --version ${version}`,
     );
   } catch (err) {
     console.error(`Error: ${(err as Error).message}`);

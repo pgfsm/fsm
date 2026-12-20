@@ -42,18 +42,18 @@ deno task supabase:gen:types
 
 ```bash
 # Seed three fake users into Supabase Auth
-deno task supabase:db:addfakeusers
+deno task auth:fakeusers:add
 
 # Remove those fake users
-deno task supabase:db:deletefakeusers
+deno task auth:fakeusers:delete
 ```
 
 ## Checks before a PR
 
 ```bash
-deno task verify    # type-check every script, the Deno tests, check:version
-deno task test:db   # the Deno tests including the DB-backed ones (needs
-                    # DATABASE_URL, read from ../../.env)
+deno task verify   # type-check every script, the Deno tests, version:check
+deno task test:db  # the Deno tests including the DB-backed ones (needs
+                   # DATABASE_URL, read from ../../.env)
 ```
 
 CI runs the same type-check (`deno task check`) and tests.
@@ -100,7 +100,7 @@ to add schema logic.
 2. Create the new fsm_core version — the upgrade script, the full scripts and
    regenerated types in one step (it restarts the local Supabase):
    ```bash
-   deno task generateBothPgextAndFullsqlscript patch   # or minor / major
+   deno task version:new patch   # or minor / major
    ```
 
 > Every schema change is a new version. See [release.md](./release.md) and

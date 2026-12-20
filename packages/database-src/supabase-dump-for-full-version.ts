@@ -342,18 +342,40 @@ ${await completeFullScript(dump, roles, version)}`;
 }
 
 if (import.meta.main) {
-  const args = parseArgs(Deno.args, { string: ["db-url", "version"] });
+  const usage =
+    "Usage: deno task version:dump [patch|minor|major] [--db-url <url>]\n" +
+    "       deno task version:dump --version <x.y.z> [--db-url <url>]";
+  // Unknown flags fail here, before the database is touched: parseArgs would
+  // otherwise drop them, and `--help` or a typo fell through to the default
+  // patch bump, dumping the local database into files that look like a real
+  // new version (#830).
+  const unknownFlags: string[] = [];
+  const args = parseArgs(Deno.args, {
+    string: ["db-url", "version"],
+    boolean: ["help"],
+    alias: { h: "help" },
+    unknown: (arg) => {
+      if (!arg.startsWith("-")) return true; // a positional: the bump
+      unknownFlags.push(arg);
+      return false;
+    },
+  });
+  if (args.help) {
+    console.log(usage);
+    Deno.exit(0);
+  }
   const [bump = "patch", ...rest] = args._.map(String);
   const version = args.version;
   if (
+    unknownFlags.length > 0 ||
     rest.length > 0 || !(BUMPS as readonly string[]).includes(bump) ||
     (version !== undefined && !semver.valid(version)) ||
     (version !== undefined && args._.length > 0)
   ) {
-    console.error(
-      "Usage: supabase-dump-for-full-version.ts [patch|minor|major] [--db-url <url>]\n" +
-        "       supabase-dump-for-full-version.ts --version <x.y.z> [--db-url <url>]",
-    );
+    if (unknownFlags.length > 0) {
+      console.error(`Unknown option(s): ${unknownFlags.join(" ")}`);
+    }
+    console.error(usage);
     Deno.exit(2);
   }
   const { fullScript, withPreCheck } = await dumpFullVersion({
