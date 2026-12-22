@@ -17,7 +17,7 @@
 # --node-modules-dir=none: resolve npm packages from Deno's global cache.
 # --no-check: type checking is CI's job (`deno check`).
 
-ARG DENO_VERSION=2.9.8
+ARG DENO_VERSION=2.9.10
 
 FROM denoland/deno:${DENO_VERSION} AS build
 # The release version (api-release.yml sets it); the binary must report it.
